@@ -126,7 +126,8 @@ bool ServerLink::Listen(uint16_t port, string &error)
 	address.sin_family = AF_INET;
 	address.sin_port = htons(port);
 	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	if(bind(listener, reinterpret_cast<sockaddr *>(&address), sizeof(address)) < 0)
+	// ::bind, not std::bind: with `using namespace std`, libc++ picks std::bind.
+	if(::bind(listener, reinterpret_cast<sockaddr *>(&address), sizeof(address)) < 0)
 	{
 		error = "can't listen on 127.0.0.1:" + to_string(port) + " (port in use?)";
 		return false;
