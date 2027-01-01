@@ -2526,11 +2526,24 @@ void Engine::HandleMouseInput(Command &activeCommands)
 	// stands in for the mouse (there is no mouse, and no right button). The AI
 	// reads the mouse as an offset from the flagship, which the windowed game
 	// keeps at the center of the screen.
+	// With no fresh aim point there's no mouse steering or turret override,
+	// whatever the mouse-control preferences say.
 	if(ServerMode::IsRunning())
 	{
+		if(!ServerInput::HasAim(ServerInput::Clock::now()))
+		{
+			ai.SetMousePosition(Point());
+			isMouseHoldEnabled = false;
+			isMouseTurningEnabled = false;
+			activeCommands.Clear(Command::MOUSE_TURNING_HOLD | Command::AIM_TURRET_HOLD);
+			// The AI overrides turrets when this preference and the hold key differ.
+			if(Preferences::Has(Preferences::MOUSE_CONTROL_TURRETS))
+				activeCommands.Set(Command::AIM_TURRET_HOLD);
+			return;
+		}
 		const Ship *flagship = player.Flagship();
 		const Point origin = flagship ? flagship->Position() : camera.Center();
-		ai.SetMousePosition(ServerInput::HasAim(ServerInput::Clock::now()) ? ServerInput::Aim() - origin : Point());
+		ai.SetMousePosition(ServerInput::Aim() - origin);
 	}
 	else
 	{

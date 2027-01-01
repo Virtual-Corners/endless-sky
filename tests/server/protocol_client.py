@@ -423,6 +423,12 @@ def scenario_flight_commands():
         stopped = pilot.hold(20, BIT["SHIFT"] | BIT["BACK"], until=lambda s: s.speed() < 0.2)
         result(stopped is not None, f"held SHIFT+BACK stops the flagship (speed {pilot.last.speed():.2f})")
 
+        # Mouse turning with no aim point steers nowhere.
+        facing = pilot.last.ship()[7]
+        pilot.hold(1, BIT["MOUSE_TURNING_HOLD"])
+        drift = angle_gap(pilot.last.ship()[7], facing)
+        result(drift < 0.5, f"MOUSE_TURNING_HOLD with no aim point doesn't turn (moved {drift:.2f} degrees)")
+
         # Mouse turning: face a world point to the east of the flagship.
         east = lambda s: (s.ship()[3] + 2000.0, s.ship()[4])
         turned = pilot.hold(5, BIT["MOUSE_TURNING_HOLD"], aim=east, until=lambda s: angle_gap(s.ship()[7], 90) < 3)
@@ -457,8 +463,12 @@ def scenario_flight_commands():
         two = pilot.hold(0.3, 0, until=lambda s: s.target_stellar and s.target_stellar != one.target_stellar) if one else None
         result(one is not None and two is not None,
             f"LAND targets a planet and a second press cycles it ({one and one.target_stellar} to {two and two.target_stellar})")
-        landed = pilot.hold(90, 0, until=lambda s: s.landed)
+        # TAKE_OFF held through the approach is a press made in flight: it must
+        # not take off again once landed.
+        landed = pilot.hold(90, BIT["TAKE_OFF"], until=lambda s: s.landed)
         result(landed is not None and landed.planet, f"the autopilot lands ({landed and landed.planet})")
+        stayed = pilot.hold(2, BIT["TAKE_OFF"], until=lambda s: not s.landed)
+        result(landed is not None and stayed is None, "TAKE_OFF held through a landing doesn't take off again")
     except (OSError, EOFError, TypeError, IndexError) as error:
         result(False, f"flight commands stopped: {error!r}\n" + pilot.server.output()[-2000:])
     finally:
@@ -503,9 +513,10 @@ def scenario_jump(fleet, shifted=False):
             released = time.time()
             arrived = pilot.hold(90, 0, until=lambda s: pilot.systems[-1:] == ["Alpha Centauri"])
             took = time.time() - released
-            result(early is None and arrived is not None and JUMP_TIMES,
-                f"held JUMP waits while the key is held ({held_for:.1f} s held, longer than a pressed jump's"
-                f" {JUMP_TIMES and JUMP_TIMES[0]:.1f} s; arrival {took:.1f} s after release)")
+            control = f"{JUMP_TIMES[0]:.1f} s" if JUMP_TIMES else "unmeasured (the fleet jump failed)"
+            result(early is None and arrived is not None and bool(JUMP_TIMES),
+                f"held JUMP waits while the key is held ({held_for:.1f} s held; a pressed jump took {control};"
+                f" arrival {took:.1f} s after release)")
         result(arrived is not None, f"{name} reaches Alpha Centauri along the travel plan (systems {pilot.systems})")
         if arrived and fleet:
             barge = pilot.sprites.get(arrived.ship()[2]) if arrived.ship() else None
@@ -554,6 +565,9 @@ refused("a COMMAND holding a reserved key bit is refused",
     lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(1 << 40))), "reserved key bits")
 refused("a COMMAND holding AMMO is refused in version 1",
     lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["AMMO"]))),
+    "reserved key bits")
+refused("a COMMAND holding SCAN is refused in version 1",
+    lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["SCAN"]))),
     "reserved key bits")
 refused("a COMMAND holding HAIL is refused in version 1",
     lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["HAIL"]))),

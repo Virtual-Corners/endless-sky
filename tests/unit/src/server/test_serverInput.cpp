@@ -61,6 +61,7 @@ TEST_CASE( "Wire bits map to the engine's commands", "[serverInput]" ) {
 	CHECK_FALSE( ServerInput::VALID_BITS & Wire(ServerInput::BOARD) );
 	CHECK_FALSE( ServerInput::VALID_BITS & Wire(ServerInput::HAIL) );
 	CHECK_FALSE( ServerInput::VALID_BITS & Wire(ServerInput::AMMO) );
+	CHECK_FALSE( ServerInput::VALID_BITS & Wire(ServerInput::SCAN) );
 	CHECK( ServerInput::VALID_BITS & Wire(ServerInput::TAKE_OFF) );
 	CHECK_FALSE( ServerInput::VALID_BITS >> ServerInput::BIT_COUNT );
 }

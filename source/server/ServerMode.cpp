@@ -406,7 +406,9 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 				// mission dialog, where 'd' means something else.
 				const bool takeOff = ServerInput::HeldBits(ServerInput::Clock::now())
 					& (uint64_t(1) << ServerInput::TAKE_OFF);
-				if(!takeOff)
+				// Only a press made while landed counts: one held through a landing
+				// doesn't take off again.
+				if(!takeOff || !player.GetPlanet())
 					takeOffPending = false;
 				else if(!takeOffHeld)
 					takeOffPending = true;

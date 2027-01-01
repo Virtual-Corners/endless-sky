@@ -142,6 +142,8 @@ Ids of ships, minables, and flotsam follow the object. Stellar object ids follow
 
 The keys the pilot is holding right now, and where they're aiming. Send the full bitmask every frame, releases included. A bitmask (and its aim point) with no update for 250 ms counts as all keys released, so a lost connection or a stalled controller can't leave a ship thrusting, firing, or steering.
 
+With no fresh aim point, server mode turns off mouse steering and the turret override, whatever Endless Sky's mouse-control preferences say.
+
 Server mode reads the latest bitmask once per tick, so hold a key for at least one tick (about 17 ms): a press and release that both arrive between two ticks is never seen.
 
 | Field | Type | Notes |
@@ -165,14 +167,14 @@ Server mode hands the held keys to Endless Sky's engine in place of the keyboard
 | 8 | `LAND` | | 23 | `FIGHT` |
 | 9 | `BOARD` (refused in version 1) | | 24 | `GATHER` |
 | 10 | `HAIL` (refused in version 1) | | 25 | `HOLD_POSITION` |
-| 11 | `SCAN` | | 26 | `HOLD_FIRE` |
+| 11 | `SCAN` (refused in version 1) | | 26 | `HOLD_FIRE` |
 | 12 | `JUMP` | | 27 | `AMMO` (refused in version 1) |
 | 13 | `FLEET_JUMP` | | 28 | `HARVEST` |
 | 14 | `TARGET` | | 29 | `TAKE_OFF` |
 
-Bits 30 to 63 are reserved. `BOARD` and `HAIL` keep their numbers but are refused like reserved bits, since they open screens (boarding, hailing) that version 1 gives the controller no way to close. `AMMO` is refused too: it's a main-screen key (a preference toggle) that the engine never reads. The wire numbering is the protocol's own and doesn't follow Endless Sky's internal command bits.
+Bits 30 to 63 are reserved. `BOARD`, `HAIL`, and `SCAN` keep their numbers but are refused like reserved bits, since they open screens (boarding, hailing, scan results) that version 1 gives the controller no way to close. `AMMO` is refused too: it's a main-screen key (a preference toggle) that the engine never reads. The wire numbering is the protocol's own and doesn't follow Endless Sky's internal command bits.
 
-`TAKE_OFF` is server mode's own: while landed, a new press presses the planet screen's depart key, so the planet's own departure checks run. A press held while the planet screen isn't on top yet (it opens a tick after landing) waits for it. It's never sent to any other screen: a mission dialog reads that key as "decline". If a departure check opens a warning dialog, the pilot stays landed; dialogs come with a later issue. Elsewhere `TAKE_OFF` does nothing.
+`TAKE_OFF` is server mode's own: a new press made while landed presses the planet screen's depart key, so the planet's own departure checks run. A press held while the planet screen isn't on top yet (it opens a tick after landing) waits for it. It's never sent to any other screen: a mission dialog reads that key as "decline". If a departure check opens a warning dialog, the pilot stays landed; dialogs come with a later issue. Elsewhere `TAKE_OFF` does nothing.
 
 Other keys that open a screen in the windowed game (the map, the info screen) aren't in the list. Landing opens the planet screen, which `TAKE_OFF` leaves; missions' conversations and dialogs there come with a later issue.
 
