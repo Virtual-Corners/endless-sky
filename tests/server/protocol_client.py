@@ -423,11 +423,18 @@ def scenario_flight_commands():
         stopped = pilot.hold(20, BIT["SHIFT"] | BIT["BACK"], until=lambda s: s.speed() < 0.2)
         result(stopped is not None, f"held SHIFT+BACK stops the flagship (speed {pilot.last.speed():.2f})")
 
-        # Mouse turning with no aim point steers nowhere.
+        # Mouse turning with no aim point steers nowhere. The stop autopilot
+        # keeps correcting for a moment after the speed check, so let the ship
+        # settle and require it to hold still with no keys first.
+        pilot.hold(2, 0)
+        facing = pilot.last.ship()[7]
+        pilot.hold(0.5, 0)
+        settled = angle_gap(pilot.last.ship()[7], facing)
         facing = pilot.last.ship()[7]
         pilot.hold(1, BIT["MOUSE_TURNING_HOLD"])
         drift = angle_gap(pilot.last.ship()[7], facing)
-        result(drift < 0.5, f"MOUSE_TURNING_HOLD with no aim point doesn't turn (moved {drift:.2f} degrees)")
+        result(settled < 0.1 and drift < 0.1,
+            f"MOUSE_TURNING_HOLD with no aim point doesn't turn (moved {drift:.2f} degrees; {settled:.2f} with no keys)")
 
         # Mouse turning: face a world point to the east of the flagship.
         east = lambda s: (s.ship()[3] + 2000.0, s.ship()[4])
