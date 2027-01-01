@@ -29,6 +29,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../Preferences.h"
 #include "../Screen.h"
 #include "ServerBuildId.h"
+#include "ServerInput.h"
 #include "ServerLink.h"
 #include "ServerScript.h"
 #include "../image/SpriteLoadManager.h"
@@ -375,6 +376,8 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		TickClock clock(TICKS_PER_SECOND, simStart);
 		TickClock::Clock::time_point lastReport = TickClock::Clock::now();
 		bool controllerClosed = false;
+		bool takeOffHeld = false;
+		ServerInput::Reset();
 		while(!stopRequested && !gamePanels.IsDone())
 		{
 			if(options.port)
@@ -392,6 +395,16 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 					controllerClosed = true;
 					break;
 				}
+			}
+			if(options.port)
+			{
+				// Take off on a new TAKE_OFF press while landed, through the planet
+				// panel's own depart key, so its checks run as in single-player.
+				const bool takeOff = ServerInput::HeldBits(ServerInput::Clock::now())
+					& (uint64_t(1) << ServerInput::TAKE_OFF);
+				if(takeOff && !takeOffHeld && player.GetPlanet() && !gamePanels.IsTop(mainPanel.get()))
+					ServerInput::PressKey(gamePanels, 'd');
+				takeOffHeld = takeOff;
 			}
 			queue.ProcessSyncTasks();
 			// Sprites the game loads on demand (only when images are loaded).

@@ -38,6 +38,7 @@ namespace Protocol {
 		AUTH = 0x02,
 		READY = 0x03,
 		PING = 0x10,
+		COMMAND = 0x30,
 		PONG = 0x11,
 		SPRITE = 0x20,
 		SNAPSHOT = 0x21,
@@ -133,6 +134,16 @@ namespace Protocol {
 	// failure, the error says why.
 	bool ParseAuth(const std::string &body, Auth &auth, std::string &error);
 	bool ParsePing(const std::string &body, uint32_t &nonce, std::string &error);
+
+	struct Input {
+		uint64_t held = 0;
+		bool hasAim = false;
+		float aimX = 0.f;
+		float aimY = 0.f;
+	};
+	// Held bits outside validBits, unknown flags, and a non-finite aim point
+	// are errors.
+	bool ParseCommand(const std::string &body, uint64_t validBits, Input &input, std::string &error);
 
 	// Compare two tokens in time that doesn't depend on where they differ.
 	bool TokensMatch(const std::string &a, const std::string &b);

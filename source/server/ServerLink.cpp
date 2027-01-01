@@ -17,6 +17,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "../Logger.h"
 #include "ServerBuildId.h"
+#include "ServerInput.h"
 
 #include <vector>
 
@@ -323,6 +324,14 @@ ServerLink::Status ServerLink::Handle(uint8_t type, const string &body, uint64_t
 			if(!Protocol::ParsePing(body, nonce, error))
 				return Status::PROTOCOL_ERROR;
 			return Send(Protocol::Writer(Protocol::Type::PONG).U32(nonce).U64(tick).Finish(), error);
+		}
+		case Protocol::Type::COMMAND:
+		{
+			Protocol::Input input;
+			if(!Protocol::ParseCommand(body, ServerInput::VALID_BITS, input, error))
+				return Status::PROTOCOL_ERROR;
+			ServerInput::Set(input.held, input.hasAim, Point(input.aimX, input.aimY), ServerInput::Clock::now());
+			return Status::OK;
 		}
 		default:
 			error = "unexpected message type " + to_string(type);

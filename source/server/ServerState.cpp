@@ -115,6 +115,7 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 	uint16_t count = 0;
 	uint32_t flagshipId = 0;
 	uint32_t targetId = 0;
+	uint32_t targetStellarId = 0;
 	if(inFlight)
 	{
 		// Ships in this system: the flagship, escorts, and everyone else. Fully
@@ -150,7 +151,9 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 			{
 				if(!stellarIds[i])
 					stellarIds[i] = ++nextId;
-				AddObject(objects, count, stellarIds[i], Kind::STELLAR, stellar[i], frames);
+				if(AddObject(objects, count, stellarIds[i], Kind::STELLAR, stellar[i], frames)
+						&& flagship->GetTargetStellar() == &stellar[i])
+					targetStellarId = stellarIds[i];
 			}
 		}
 
@@ -198,7 +201,7 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 
 	Protocol::Writer snapshot(Protocol::Type::SNAPSHOT);
 	snapshot.U64(tick).U8((planet ? 1 : 0) | (flagship ? 2 : 0)).Str(planet ? planet->TrueName() : string())
-		.U32(flagshipId).U32(targetId);
+		.U32(flagshipId).U32(targetId).U32(targetStellarId);
 	if(flagship)
 		snapshot.F32(flagship->ShieldFraction()).F32(flagship->HullFraction()).F32(flagship->EnergyFraction())
 			.F32(flagship->HeatFraction()).F32(flagship->FuelFraction());

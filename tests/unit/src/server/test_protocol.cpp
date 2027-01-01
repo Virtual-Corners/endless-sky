@@ -20,6 +20,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 
 // ... and any system includes needed for the test file.
 #include <cstdint>
+#include <limits>
 #include <random>
 #include <string>
 
@@ -142,6 +143,32 @@ TEST_CASE( "AUTH fields are range-checked", "[protocol]" ) {
 		CHECK_FALSE( Protocol::ParseAuth(full.substr(0, length), auth, error) );
 }
 
+TEST_CASE( "COMMAND fields are checked", "[protocol]" ) {
+	const uint64_t valid = (uint64_t(1) << 30) - 1;
+	auto body = [](uint64_t held, uint8_t flags, float x, float y) {
+		return Body(Protocol::Writer(Protocol::Type::COMMAND).U64(held).U8(flags).F32(x).F32(y).Finish());
+	};
+	Protocol::Input input;
+	std::string error;
+	REQUIRE( Protocol::ParseCommand(body(0x5, 1, 12.5f, -3.f), valid, input, error) );
+	CHECK( input.held == 0x5 );
+	CHECK( input.hasAim );
+	CHECK( input.aimX == 12.5f );
+	CHECK( input.aimY == -3.f );
+	REQUIRE( Protocol::ParseCommand(body(valid, 0, 0.f, 0.f), valid, input, error) );
+	CHECK_FALSE( input.hasAim );
+	// Reserved key bits and flags are refused, not ignored.
+	CHECK_FALSE( Protocol::ParseCommand(body(valid + 1, 0, 0.f, 0.f), valid, input, error) );
+	CHECK_FALSE( Protocol::ParseCommand(body(0, 2, 0.f, 0.f), valid, input, error) );
+	CHECK_FALSE( Protocol::ParseCommand(body(0, 1, std::numeric_limits<float>::infinity(), 0.f), valid, input, error) );
+	CHECK_FALSE( Protocol::ParseCommand(body(0, 1, 0.f, std::numeric_limits<float>::quiet_NaN()), valid, input, error) );
+	CHECK_FALSE( Protocol::ParseCommand(body(0, 1, 2e9f, 0.f), valid, input, error) );
+	const std::string full = body(1, 1, 1.f, 1.f);
+	CHECK_FALSE( Protocol::ParseCommand(full + "x", valid, input, error) );
+	for(size_t length = 0; length < full.size(); ++length)
+		CHECK_FALSE( Protocol::ParseCommand(full.substr(0, length), valid, input, error) );
+}
+
 TEST_CASE( "Long strings are cut at a UTF-8 character boundary", "[protocol]" ) {
 	// 65534 ASCII bytes, then a two-byte character that would straddle the limit.
 	const std::string text = std::string(65534, 'a') + "\xC3\xA9";
@@ -193,6 +220,8 @@ TEST_CASE( "Random bytes never crash the parser", "[protocol][fuzz]" ) {
 				uint32_t nonce = 0;
 				Protocol::ParseAuth(body, auth, error);
 				Protocol::ParsePing(body, nonce, error);
+				Protocol::Input input;
+				Protocol::ParseCommand(body, (uint64_t(1) << 30) - 1, input, error);
 				CHECK( body.size() < Protocol::MAX_CONTROLLER_FRAME );
 			}
 		}
