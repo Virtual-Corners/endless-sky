@@ -36,6 +36,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <locale>
 #include <map>
 #include <memory>
 #include <set>
@@ -243,18 +244,36 @@ namespace {
 
 
 	// Parse a number the way it was written, independent of the C locale.
+	// Floating-point from_chars isn't in Apple's libc++ or in GCC 10 (the Steam
+	// runtime), so floats go through a classic-locale stream, one token at a time.
 	template<class T>
 	bool ParseNumber(const char *&cursor, const char *end, T &value)
 	{
 		while(cursor < end && *cursor == ' ')
 			++cursor;
-		const auto result = from_chars(cursor, end, value);
-		if(result.ec != errc() || result.ptr == cursor)
-			return false;
-		cursor = result.ptr;
 		if constexpr(is_floating_point_v<T>)
-			return isfinite(value);
-		return true;
+		{
+			const char *tokenEnd = cursor;
+			while(tokenEnd < end && *tokenEnd != ' ')
+				++tokenEnd;
+			if(tokenEnd == cursor)
+				return false;
+			istringstream in(string(cursor, tokenEnd));
+			in.imbue(locale::classic());
+			in >> value;
+			if(in.fail() || in.peek() != char_traits<char>::eof() || !isfinite(value))
+				return false;
+			cursor = tokenEnd;
+			return true;
+		}
+		else
+		{
+			const auto result = from_chars(cursor, end, value);
+			if(result.ec != errc() || result.ptr == cursor)
+				return false;
+			cursor = result.ptr;
+			return true;
+		}
 	}
 
 
