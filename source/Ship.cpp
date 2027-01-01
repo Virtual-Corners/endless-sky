@@ -1999,6 +1999,9 @@ void Ship::Place(Point position, Point velocity, Angle angle, bool isDeparting)
 	hyperspaceCount = 0;
 	forget = 1;
 	targetShip.reset();
+	// server-mode hook (spst): the scan target goes with the other targets.
+	scanTargetShip.reset();
+	hasScanTarget = false;
 	shipToAssist.reset();
 	explosionEffects.reset();
 	finalExplosions.reset();
@@ -2779,7 +2782,8 @@ int Ship::Scan(const PlayerInfo &player)
 	if(!commands.Has(Command::SCAN) || CannotAct(Ship::ActionType::SCAN))
 		return 0;
 
-	shared_ptr<const Ship> target = GetTargetShip();
+	// server-mode hook (spst): scan the scan target.
+	shared_ptr<const Ship> target = GetScanTargetShip();
 	if(!(target && target->IsTargetable()))
 		return 0;
 
@@ -3671,6 +3675,9 @@ void Ship::ClearTargetsAndOrders()
 {
 	commands.Clear();
 	firingCommands.Clear();
+	// server-mode hook (spst): clear the scan target first, so the next line
+	// clears scan progress as stock Endless Sky does.
+	SetScanTargetShip(nullptr);
 	SetTargetShip(shared_ptr<Ship>());
 	SetTargetStellar(nullptr);
 	SetTargetSystem(nullptr);
@@ -4557,6 +4564,35 @@ shared_ptr<Ship> Ship::GetTargetShip() const
 
 
 
+// server-mode hook (spst).
+shared_ptr<Ship> Ship::GetScanTargetShip() const
+{
+	if(!hasScanTarget)
+		return targetShip.lock();
+	// A scan target in another system can't be scanned.
+	shared_ptr<Ship> ship = scanTargetShip.lock();
+	return ship && ship->GetSystem() == GetSystem() ? ship : nullptr;
+}
+
+
+
+// server-mode hook (spst).
+void Ship::SetScanTargetShip(const shared_ptr<Ship> &ship)
+{
+	// Progress belongs to the ship being scanned: reset it when that changes,
+	// including when a scan target that's gone is cleared.
+	const shared_ptr<Ship> next = ship ? ship : targetShip.lock();
+	if(next != GetScanTargetShip() || (hasScanTarget && !GetScanTargetShip()))
+	{
+		cargoScan = 0.;
+		outfitScan = 0.;
+	}
+	scanTargetShip = ship;
+	hasScanTarget = static_cast<bool>(ship);
+}
+
+
+
 shared_ptr<Ship> Ship::GetShipToAssist() const
 {
 	return shipToAssist.lock();
@@ -4633,8 +4669,12 @@ void Ship::SetTargetShip(const shared_ptr<Ship> &ship)
 			ship->targetingList.push_back(weak_from_this());
 
 		// When you change targets, clear your scanning records.
-		cargoScan = 0.;
-		outfitScan = 0.;
+		// server-mode hook (spst): unless a separate scan target keeps them.
+		if(!hasScanTarget)
+		{
+			cargoScan = 0.;
+			outfitScan = 0.;
+		}
 	}
 	targetAsteroid.reset();
 }

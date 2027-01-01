@@ -57,9 +57,12 @@ public:
 private:
 	struct Action {
 		uint64_t tick = 0;
-		enum class Type { KEY, COMMAND, EXPECT, REPORT, SAVE, LAND_ON } type = Type::KEY;
+		enum class Type { KEY, COMMAND, EXPECT, REPORT, SAVE, LAND_ON, TARGET, SCAN_TARGET } type = Type::KEY;
 		// For LAND_ON: the planet to make the flagship's landing target.
 		std::string planet;
+		// For TARGET and SCAN_TARGET: an index into the player's ships (0 is the
+		// flagship), or -1 for none.
+		int ship = -1;
 		int key = 0;
 		Command command;
 		uint64_t duration = 1;

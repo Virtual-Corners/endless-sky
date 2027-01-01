@@ -71,6 +71,9 @@ script
 	at 220 expect panels 3                     # how many panels are open (2 is landed with no shop open)
 	at 230 save                                # ask Endless Sky to save the pilot; fails unless landed
 	at 240 land-on Earth                       # make a planet here the flagship's landing target
+	at 250 target 1                            # the flagship's weapon target: a player ship index, or none
+	at 250 scan-target 2                       # a scan target apart from the weapon target, or none
+	at 260 expect scan-target 2                # also: target <index|none>, cargo-scan-above <x>, cargo-scan-below <x>
 ```
 
 Keys are single characters or `return`, `escape`, `space`, `tab`, `up`, and `down`. They go through the open panels the way a keyboard's do, so a script drives Endless Sky's own planet, trading, spaceport, and conversation panels. Some panels set up state for their keys while drawing: the outfitter's and shipyard's catalog moves, and the trading panel's outfit selling and storing. Those keys do nothing headless. Server mode sends no mouse input.

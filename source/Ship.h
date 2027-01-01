@@ -555,6 +555,9 @@ public:
 	// Each ship can have a target system (to travel to), a target planet (to
 	// land on) and a target ship (to move to, and attack if hostile).
 	std::shared_ptr<Ship> GetTargetShip() const;
+	// server-mode hook (spst): the ship being scanned, which is the weapon target unless a
+	// separate scan target is set.
+	std::shared_ptr<Ship> GetScanTargetShip() const;
 	std::shared_ptr<Ship> GetShipToAssist() const;
 	const StellarObject *GetTargetStellar() const;
 	// Get ship's target system (it should always be one jump / wormhole pass away).
@@ -577,6 +580,9 @@ public:
 
 	// Set this ship's targets.
 	void SetTargetShip(const std::shared_ptr<Ship> &ship);
+	// server-mode hook (spst): set a scan target apart from the weapon target, or clear it
+	// (nullptr) to scan the weapon target again.
+	void SetScanTargetShip(const std::shared_ptr<Ship> &ship);
 	void SetShipToAssist(const std::weak_ptr<Ship> &ship);
 	void SetTargetStellar(const StellarObject *object);
 	// Set ship's target system (it should always be one jump / wormhole pass away).
@@ -927,6 +933,9 @@ private:
 
 	// Target ships, planets, systems, etc.
 	std::weak_ptr<Ship> targetShip;
+	// server-mode hook (spst).
+	std::weak_ptr<Ship> scanTargetShip;
+	bool hasScanTarget = false;
 	std::weak_ptr<Ship> shipToAssist;
 	const StellarObject *targetPlanet = nullptr;
 	const System *targetSystem = nullptr;

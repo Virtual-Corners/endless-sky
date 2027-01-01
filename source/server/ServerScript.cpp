@@ -64,6 +64,39 @@ namespace {
 
 	// Scripts stay far below this, so tick sums can never overflow.
 	constexpr uint64_t MAX_TICKS = 1000000000;
+	constexpr int MAX_SHIP_INDEX = 1000;
+
+
+	// Parse "none" or a ship index.
+	bool ParseShip(const string &text, int &ship)
+	{
+		if(text == "none")
+		{
+			ship = -1;
+			return true;
+		}
+		const auto [end, status] = from_chars(text.data(), text.data() + text.size(), ship);
+		return status == errc() && end == text.data() + text.size() && ship >= 0 && ship <= MAX_SHIP_INDEX;
+	}
+
+
+	// The player's flagship as a changeable ship, or null.
+	shared_ptr<Ship> Flagship(const PlayerInfo &player)
+	{
+		for(const shared_ptr<Ship> &ship : player.Ships())
+			if(ship.get() == player.Flagship())
+				return ship;
+		return nullptr;
+	}
+
+
+	// The player's ship at an index, or null.
+	shared_ptr<Ship> PlayerShip(const PlayerInfo &player, int index)
+	{
+		if(index < 0 || index >= static_cast<int>(player.Ships().size()))
+			return nullptr;
+		return player.Ships()[index];
+	}
 
 	// Parse a whole number of ticks, rejecting signs, fractions, and junk.
 	bool ParseTicks(const string &text, uint64_t &ticks)
@@ -134,6 +167,15 @@ bool ServerScript::Load(const filesystem::path &path, string &error)
 				action.type = Action::Type::LAND_ON;
 				action.planet = node.Token(3);
 			}
+			else if((verb == "target" || verb == "scan-target") && node.Size() == 4)
+			{
+				action.type = (verb == "target" ? Action::Type::TARGET : Action::Type::SCAN_TARGET);
+				if(!ParseShip(node.Token(3), action.ship))
+				{
+					error = "step " + to_string(action.line) + ": expected a ship index or \"none\"";
+					return false;
+				}
+			}
 			else if(verb == "expect" && node.Size() >= 4)
 			{
 				action.type = Action::Type::EXPECT;
@@ -175,6 +217,26 @@ void ServerScript::Step(uint64_t tick, UI &panels, MainPanel &mainPanel, const P
 			holds.push_back({action.command, tick + action.duration});
 		else if(action.type == Action::Type::REPORT)
 			Report(action, mainPanel, player);
+		else if(action.type == Action::Type::TARGET || action.type == Action::Type::SCAN_TARGET)
+		{
+			// The engine's worker may be reading the ships; change targets between steps.
+			mainPanel.GetEngine().Wait();
+			const shared_ptr<Ship> flagship = Flagship(player);
+			const shared_ptr<Ship> target = PlayerShip(player, action.ship);
+			// Endless Sky never lets a ship target itself.
+			if(!flagship || (target && target == flagship) || (action.ship >= 0 && !target))
+			{
+				const string step = (action.type == Action::Type::TARGET ? "target" : "scan-target");
+				Logger::Log("script: tick " + to_string(action.tick) + " " + step
+					+ ": FAIL (no flagship, no such ship, or the flagship itself)",
+					Logger::Level::ERROR);
+				++failures;
+			}
+			else if(action.type == Action::Type::TARGET)
+				flagship->SetTargetShip(target);
+			else
+				flagship->SetScanTargetShip(target);
+		}
 		else if(action.type == Action::Type::SAVE)
 		{
 			// Endless Sky saves only while landed; a save in flight is a failed step.
@@ -203,10 +265,7 @@ void ServerScript::Step(uint64_t tick, UI &panels, MainPanel &mainPanel, const P
 				for(const StellarObject &object : player.GetSystem()->Objects())
 					if(object.GetPlanet() && object.GetPlanet()->TrueName() == action.planet)
 						target = &object;
-			Ship *flagship = nullptr;
-			for(const shared_ptr<Ship> &ship : player.Ships())
-				if(ship.get() == player.Flagship())
-					flagship = ship.get();
+			const shared_ptr<Ship> flagship = Flagship(player);
 			if(target && flagship)
 				flagship->SetTargetStellar(target);
 			else
@@ -314,6 +373,26 @@ bool ServerScript::Check(const Action &action, UI &panels, MainPanel &mainPanel,
 	{
 		actual = to_string(player.Conditions().Get(want[1]));
 		result = actual == want[2];
+	}
+	else if((want[0] == "target" || want[0] == "scan-target") && want.size() == 2)
+	{
+		int index = -1;
+		const shared_ptr<Ship> chosen = flagship
+			? (want[0] == "target" ? flagship->GetTargetShip() : flagship->GetScanTargetShip()) : nullptr;
+		for(size_t i = 0; i < player.Ships().size(); ++i)
+			if(chosen && player.Ships()[i] == chosen)
+				index = static_cast<int>(i);
+		actual = chosen ? (index >= 0 ? to_string(index) : "another ship") : "none";
+		result = actual == want[1];
+	}
+	else if((want[0] == "cargo-scan-above" || want[0] == "cargo-scan-below") && want.size() == 2)
+	{
+		// The flagship's cargo scan progress, 0 to 1.
+		double limit = 0.;
+		actual = flagship ? to_string(flagship->CargoScanFraction()) : "no flagship";
+		result = flagship && ParseDouble(want[1], limit)
+			&& (want[0] == "cargo-scan-above" ? flagship->CargoScanFraction() > limit
+				: flagship->CargoScanFraction() < limit);
 	}
 	else if(want[0] == "panels" && want.size() == 2)
 	{

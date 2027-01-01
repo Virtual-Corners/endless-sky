@@ -3728,7 +3728,8 @@ bool AI::DoSecretive(const Ship &ship, Command &command) const
 	for(auto &otherShip : GetShipsList(ship, false))
 		if(!ship.GetGovernment()->Trusts(otherShip->GetGovernment()) &&
 				otherShip->Commands().Has(Command::SCAN) &&
-				otherShip->GetTargetShip().get() == &ship &&
+				// server-mode hook (spst): the ship being scanned, not the weapon target.
+				otherShip->GetScanTargetShip().get() == &ship &&
 				!otherShip->IsDisabled() && !otherShip->IsDestroyed())
 			scanningShip = make_shared<Ship>(*otherShip);
 

@@ -2974,7 +2974,8 @@ void Engine::DoScanning(const shared_ptr<Ship> &ship)
 	int scan = ship->Scan(player);
 	if(scan)
 	{
-		shared_ptr<Ship> target = ship->GetTargetShip();
+		// server-mode hook (spst): the event names the ship that was scanned.
+		shared_ptr<Ship> target = ship->GetScanTargetShip();
 		if(target && target->IsTargetable())
 			eventQueue.emplace_back(ship, target, scan);
 	}

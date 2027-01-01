@@ -1,0 +1,48 @@
+# A scan target apart from the weapon target (spst). The flagship targets
+# escort 1 with its weapons and scans escort 2. Changing the weapon target
+# keeps the scan's progress; changing the scan target clears it. With no
+# scan target set, Endless Sky's own rule still holds: changing the weapon
+# target clears the scan. The finished scan opens Endless Sky's scan dialog,
+# which a key closes.
+script
+	at 30 key d
+	at 150 expect flying
+	at 160 target 1
+	at 160 scan-target 2
+	at 170 expect target 1
+	at 170 expect scan-target 2
+	# 12 ticks of scanning give about 0.10.
+	at 180 command "Scan selected ship" 12
+	at 200 expect cargo-scan-above 0.09
+	at 200 expect cargo-scan-below 0.11
+	# Clearing the weapon target leaves the scan and its progress alone.
+	at 210 target none
+	at 220 expect target none
+	at 220 expect scan-target 2
+	at 220 expect cargo-scan-above 0.09
+	at 220 expect cargo-scan-below 0.11
+	at 230 command "Scan selected ship" 300
+	at 600 expect cargo-scan-above 0.99
+	at 605 expect panels 2
+	at 606 key return
+	at 608 expect panels 1
+	at 608 expect flying
+	at 610 scan-target none
+	at 620 expect scan-target none
+	at 620 expect cargo-scan-below 0.001
+	# Switching straight from one scan target to another clears progress.
+	at 625 scan-target 2
+	at 630 command "Scan selected ship" 12
+	at 650 expect cargo-scan-above 0.09
+	at 655 scan-target 1
+	at 660 expect scan-target 1
+	at 660 expect cargo-scan-below 0.001
+	# With no scan target set, the weapon target is scanned, and changing it
+	# clears progress as in stock Endless Sky.
+	at 665 scan-target none
+	at 670 target 1
+	at 680 expect scan-target 1
+	at 690 command "Scan selected ship" 12
+	at 710 expect cargo-scan-above 0.01
+	at 720 target 2
+	at 730 expect cargo-scan-below 0.001

@@ -191,6 +191,16 @@ OUTPUT=$(run_server --server-script "${HERE}/career-reload.txt" --config "${CONF
   || fail "the reloaded save is missing career changes (${STATUS}): $(echo "${OUTPUT}" | grep -E "FAIL|rror" | head -n 6)"
 rm -rf "${CONFIG}"
 
+# Test 12: a scan target apart from the weapon target (the spst hooks in Ship,
+# Engine, and PlayerInfo).
+CONFIG=$(new_config)
+echo "${CONFIG}/saves/Scan Pilot.txt" > "${CONFIG}/recent.txt"
+OUTPUT=$(run_server --rngseed 7 --tq-threads 1 --server-script "${HERE}/scan-target.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 21 passed, 0 failed" \
+  && pass "a separate scan target keeps its progress when the weapon target changes" \
+  || fail "the scan-target script failed (${STATUS}): $(echo "${OUTPUT}" | grep -E "FAIL|rror" | head -n 6)"
+rm -rf "${CONFIG}"
+
 rm -rf "${MANIFEST_DIR}"
 
 exit ${FAILED}
