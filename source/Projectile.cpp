@@ -28,9 +28,11 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "Weapon.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 using namespace std;
+
 
 namespace {
 	// Get the current power of jamming at a specified range.
@@ -605,4 +607,22 @@ void Projectile::SetPhases(const Ship *ship)
 bool Projectile::ShouldExplode() const
 {
 	return isShipExplosion || (weapon->IsFused() && lifetime == 1);
+}
+
+
+
+// server-mode hook: see Projectile.h.
+uint32_t Projectile::StreamId() const
+{
+	return streamId;
+}
+
+
+
+// server-mode hook: projectiles are created on worker threads, so the counter
+// is atomic.
+uint32_t Projectile::NextStreamId()
+{
+	static atomic<uint32_t> next = 0;
+	return ++next;
 }

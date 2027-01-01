@@ -1,0 +1,137 @@
+# Server protocol
+
+Server mode (see `server-mode.md`) is driven by one controller over a socket. This document is the protocol's contract. It's generic: it describes one pilot's universe and knows nothing about any particular front end.
+
+**Protocol version: 1.** Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
+
+## Connection
+
+- Server mode listens on `127.0.0.1` only, on the port given by `--server-port <port>`. Without that flag there is no socket. It listens before loading the game data, so a port conflict fails at once; a controller that connects early waits until loading finishes and `HELLO` arrives. The socket exists on Linux and macOS; Windows builds compile without it.
+- The controller's token is passed in the `ES_SERVER_TOKEN` environment variable (at least 16 characters), never on the command line, so it doesn't show in process listings. Server mode refuses to start with `--server-port` and no valid token.
+- Server mode accepts one controller. Until the controller has authenticated, the simulation doesn't tick. If none authenticates within `--server-connect-timeout <seconds>` (default 30), server mode exits with status 1.
+- A second connection while a controller is attached is closed at once.
+- When the controller disconnects, server mode saves the pilot if landed (Endless Sky's own rule) and exits with status 0. The controller owns the process's lifetime.
+- Any protocol error ends the process with status 2, after a best-effort `ERROR` message: a bad frame, an unknown message type, a field out of range, a wrong token, a wrong version, or a message before authentication that isn't `AUTH`.
+
+## Framing
+
+Every message is a frame:
+
+| Field | Type | Notes |
+|---|---|---|
+| length | u32 | Bytes that follow (type and body). At least 1. |
+| type | u8 | Message type. |
+| body | bytes | Per message type. |
+
+All integers are little-endian. `f32` is an IEEE 754 single. `str` is a `u16` byte length followed by that many UTF-8 bytes. A frame from the controller may be at most 4,096 bytes long (length field included). Frames from server mode have no fixed limit.
+
+## Handshake
+
+1. On connect, server mode sends `HELLO`.
+2. The controller sends `AUTH` within 5 seconds. Any other message, or none, is a protocol error.
+3. If the version and token match, server mode sends `READY`, and the simulation starts ticking. Otherwise it sends `ERROR` and exits.
+
+## Messages from server mode
+
+### `HELLO` (0x01)
+
+| Field | Type | Notes |
+|---|---|---|
+| magic | u32 | `0x56535345` ("ESSV" in memory order) |
+| version | u16 | The protocol version. |
+| build | str | The server build ID (see `server-mode.md`). |
+
+### `READY` (0x03)
+
+| Field | Type | Notes |
+|---|---|---|
+| tick | u64 | The tick the simulation starts from. |
+
+### `ERROR` (0x7F)
+
+| Field | Type | Notes |
+|---|---|---|
+| message | str | Why the connection is ending. Never contains the token. |
+
+### `PONG` (0x11)
+
+| Field | Type | Notes |
+|---|---|---|
+| nonce | u32 | Copied from `PING`. |
+| tick | u64 | The current tick. |
+
+### `SPRITE` (0x20)
+
+Sent once per sprite, before the first `SNAPSHOT` that uses its id.
+
+| Field | Type | Notes |
+|---|---|---|
+| sprite | u32 | The id snapshots use. Never 0. |
+| name | str | Endless Sky's sprite name, such as `ship/star barge`. |
+| width | f32 | Pixels at 1x. |
+| height | f32 | Pixels at 1x. |
+| frames | u16 | Animation frames. |
+
+### `SYSTEM` (0x22)
+
+Sent after `READY` and whenever the pilot enters a new system, before the first `SNAPSHOT` in it. Object ids from the previous system are retired.
+
+| Field | Type | Notes |
+|---|---|---|
+| name | str | The system's true name. |
+
+### `SNAPSHOT` (0x21)
+
+Sent on every tick whose number is a multiple of `interval` (from `AUTH`), after that tick's simulation step has finished. Tick numbers count from 0 at `READY` and never repeat.
+
+| Field | Type | Notes |
+|---|---|---|
+| tick | u64 | The tick this snapshot describes. |
+| flags | u8 | Bit 0: landed. Bit 1: the pilot has a flagship. |
+| planet | str | The planet landed on, or empty. |
+| flagship | u32 | The flagship's object id, or 0. |
+| target | u32 | The flagship's target ship's object id, or 0. |
+| shields | f32 | Flagship shields, 0 to 1. |
+| hull | f32 | Flagship hull, 0 to 1. |
+| energy | f32 | Flagship energy, 0 to 1. |
+| heat | f32 | Flagship heat, 0 to 1 (can exceed 1 when overheated). |
+| fuel | f32 | Flagship fuel, 0 to 1. |
+| count | u16 | Objects that follow. |
+| objects | object[count] | See below. |
+
+Each object:
+
+| Field | Type | Notes |
+|---|---|---|
+| id | u32 | Stable for the object's life in this system. Never 0. |
+| kind | u8 | 1 ship, 2 stellar object, 3 minable, 4 asteroid, 5 projectile, 6 flotsam. |
+| sprite | u32 | A `SPRITE` id, or 0 if the object has no sprite. |
+| x, y | f32 | Position, in world units. |
+| vx, vy | f32 | Velocity, in world units per tick. |
+| angle | f32 | Facing, in degrees (0 is up, clockwise). |
+
+Which objects are sent, while in flight: every ship in the system (the flagship included, fully cloaked ships that aren't the pilot's left out), every stellar object, and the minables, asteroids, projectiles, and flotsam within 4,000 units of the flagship. While landed, `count` is 0.
+
+Decorative asteroids repeat every 4,096 units in both directions. Each is sent once, at the copy nearest the flagship; a client draws the other copies by adding multiples of 4,096.
+
+Ids of ships, minables, and flotsam follow the object. Projectile ids come from a counter in the fork's `Projectile` (a marked hook), since Endless Sky keeps projectiles in a vector with no identity of their own. Ids are never reused within a process.
+
+## Messages from the controller
+
+### `AUTH` (0x02)
+
+| Field | Type | Notes |
+|---|---|---|
+| version | u16 | Must equal server mode's version. |
+| token | str | Must equal `ES_SERVER_TOKEN`, 16 to 256 bytes. |
+| interval | u8 | Ticks between snapshots, 1 to 60. |
+
+### `PING` (0x10)
+
+| Field | Type | Notes |
+|---|---|---|
+| nonce | u32 | Returned in `PONG`. |
+
+## Debug printing
+
+Development builds configured with the CMake option `-DES_SERVER_PROTOCOL_DEBUG=ON` accept `--server-debug-protocol`, which logs every message in both directions as readable text. Tokens are printed as `<redacted>`. Release builds don't compile the printer at all: the flag and its code don't exist, and `tests/server/run_server_tests.sh` checks the binary for it.

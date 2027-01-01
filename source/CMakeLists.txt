@@ -528,8 +528,14 @@ endif()
 target_sources(EndlessSkyLib PRIVATE
 	server/ServerMode.cpp
 	server/ServerMode.h
+	server/Protocol.cpp
+	server/Protocol.h
+	server/ServerLink.cpp
+	server/ServerLink.h
 	server/ServerScript.cpp
 	server/ServerScript.h
+	server/ServerState.cpp
+	server/ServerState.h
 	server/TickClock.cpp
 	server/ServerBuildId.cpp
 	server/ServerBuildId.h
@@ -545,3 +551,8 @@ add_custom_target(ServerBuildId
 	BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated/ServerBuildIdValue.h)
 add_dependencies(EndlessSkyLib ServerBuildId)
 target_include_directories(EndlessSkyLib PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+# server-mode hook: the protocol's debug printer exists only in builds that ask for it.
+option(ES_SERVER_PROTOCOL_DEBUG "Build server mode's protocol debug printer (development builds only)" OFF)
+if(ES_SERVER_PROTOCOL_DEBUG)
+	target_compile_definitions(EndlessSkyLib PUBLIC ES_SERVER_PROTOCOL_DEBUG)
+endif()

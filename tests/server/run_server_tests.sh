@@ -157,6 +157,24 @@ done
 [ -s "${MANIFEST_DIR}/path-manifest.txt" ] && diff "${MANIFEST_DIR}/path-manifest.txt" "${MANIFEST_DIR}/path-images.txt" > /dev/null \
 	&& pass "both modes flew the same path: $(tail -n 1 "${MANIFEST_DIR}/path-manifest.txt")" \
 	|| fail "the flight paths differ: $(diff "${MANIFEST_DIR}/path-manifest.txt" "${MANIFEST_DIR}/path-images.txt" | head -n 6)"
+# Test 9: the socket protocol (docs/server-protocol.md), driven by a test
+# controller: handshake, state stream, refusals, and exit statuses.
+while IFS= read -r LINE; do
+	case "${LINE}" in
+		PASS:*) echo "${LINE}" ;;
+		FAIL:*) echo "${LINE}"; FAILED=1 ;;
+		*) echo "  ${LINE}" ;;
+	esac
+done < <(timeout --kill-after=5s 600s python3 "${HERE}/protocol_client.py" "${EXECUTABLE}" "${RESOURCES}" \
+	"${MANIFEST}" "${HERE}/config" "${HERE}/flight.txt" 2>&1 || echo "FAIL: the protocol tests exited with an error")
+
+# Test 10: a release build contains no protocol debug printer. Builds configured
+# with -DES_SERVER_PROTOCOL_DEBUG=ON are development builds and skip this check.
+if [ -z "${ES_SERVER_PROTOCOL_DEBUG_BUILD}" ]; then
+	grep -a -q -e "--server-debug-protocol" -e "<redacted>" "${EXECUTABLE}" \
+		&& fail "the release binary contains the protocol debug printer" \
+		|| pass "the release binary contains no protocol debug printer"
+fi
 rm -rf "${MANIFEST_DIR}"
 
 exit ${FAILED}

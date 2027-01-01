@@ -18,6 +18,9 @@ endless-sky --server --config <config dir> --server-check-manifest <file>
 - `--server-manifest <file>` is the sprite manifest to load (default: `sprite-manifest.txt` in the resources directory). See below.
 - `--server-write-manifest <file>` and `--server-check-manifest <file>` write or check the sprite manifest from the images, then exit.
 - `--server-load-images` loads images the single-player way instead of the manifest. Parity tests use it.
+- `--server-port <port>` listens on `127.0.0.1:<port>` for one controller, authenticated by the `ES_SERVER_TOKEN` environment variable. See `server-protocol.md`. The simulation doesn't tick until the controller authenticates, and stops when it disconnects. Exit status 2 means a protocol error.
+- `--server-connect-timeout <seconds>` is how long to wait for the controller (default 30).
+- `--server-debug-protocol` prints every protocol message, in development builds only (`server-protocol.md`).
 - `--tq-threads N` caps Endless Sky's worker pool, as in the normal game.
 
 Server mode steps the simulation at a fixed 60 ticks per second, Endless Sky's normal frame rate, so ship physics match single-player. A tick that overruns is never dropped: the next tick starts at once and the schedule restarts from there, so the simulation runs late instead of skipping time. Overruns are logged at most once a second with the worst lateness. `SIGTERM` and `SIGINT` stop the loop cleanly, and the pilot is saved if landed, following Endless Sky's rule that the game saves only while landed.

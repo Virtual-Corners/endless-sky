@@ -65,6 +65,9 @@ class Weather;
 // lag is too small to be detectable and means that the game can better handle
 // situations where there are many objects on screen at once.
 class Engine {
+	// server-mode hook: the state stream reads the simulation (read-only).
+	friend class ServerState;
+
 public:
 	explicit Engine(PlayerInfo &player);
 	~Engine();
