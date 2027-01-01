@@ -30,8 +30,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "ServerInput.h"
 #include "../Ship.h"
 #include "../StellarObject.h"
-#include "../System.h"
 #include "../text/Substitutor.h"
+#include "../System.h"
 #include "../UI.h"
 
 #include <algorithm>
