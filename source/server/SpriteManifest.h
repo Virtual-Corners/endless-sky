@@ -34,8 +34,9 @@ namespace SpriteManifest {
 	// Fill every sprite's dimensions, area, and collision masks from the
 	// manifest. Call after the data-only load and before scaling masks.
 	bool Load(const std::filesystem::path &path, std::string &error);
-	// Compare the manifest with the image files, and check that masks rebuilt
-	// from it collide exactly like traced ones. Returns false and describes
-	// every difference.
+	// Compare the manifest with the image files, check that masks rebuilt from
+	// it collide exactly like traced ones, and check sizes and masks against the
+	// game's own image load, which must already have run. Returns false and
+	// describes every difference.
 	bool Compare(const std::filesystem::path &path, std::string &report);
 }

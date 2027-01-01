@@ -208,10 +208,19 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		TaskQueue queue;
 		if(!options.writeManifest.empty() || !options.checkManifest.empty())
 		{
-			// The manifest is read from the image files directly; only the list
-			// of sources needs loading.
-			GameData::BeginLoad(queue, player, true, false, true).wait();
-			queue.FinishAllTasks();
+			// The manifest is read from the image files directly, so writing it
+			// needs only the list of sources. Checking it also compares against
+			// the game's own image load.
+			if(options.checkManifest.empty())
+			{
+				GameData::BeginLoad(queue, player, true, false, true).wait();
+				queue.FinishAllTasks();
+			}
+			else
+			{
+				LoadWithImages(queue, player);
+				GameData::FinishLoading();
+			}
 			string message;
 			if(!options.writeManifest.empty())
 			{

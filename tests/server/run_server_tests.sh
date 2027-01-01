@@ -104,12 +104,13 @@ OUTPUT=$(run_server --server-script "${HERE}/flight.txt" --server-ticks 100 --co
 	|| fail "a truncated script didn't fail (${STATUS}): ${OUTPUT}"
 rm -rf "${CONFIG}"
 
-# Test 6: the manifest matches the images exactly, and masks rebuilt from it
-# collide exactly like masks traced from the images (including animated sprites).
+# Test 6: the manifest matches the images exactly; sizes and masks match the
+# game's own image load; and masks rebuilt from it collide exactly like masks
+# traced from the images (including animated sprites).
 CONFIG=$(new_config)
 OUTPUT=$(run_raw --server-check-manifest "${MANIFEST}" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 [ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "^0 difference(s)" \
-	&& pass "manifest matches the images: $(echo "${OUTPUT}" | grep -o 'Probed.*' | tr '\n' ' ')" \
+	&& pass "manifest matches the images: $(echo "${OUTPUT}" | grep -oE '(Matched|Probed).*' | tr '\n' ' ')" \
 	|| fail "manifest check failed (${STATUS}): ${OUTPUT}"
 rm -rf "${CONFIG}"
 
@@ -122,22 +123,37 @@ OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/other.txt" --server-ticks 60
 	|| fail "expected a build mismatch refusal, got ${STATUS}: ${OUTPUT}"
 OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/missing.txt" --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 [ "${STATUS}" -eq 1 ] && pass "a missing manifest is refused" || fail "a missing manifest was accepted: ${OUTPUT}"
+# A cut-off manifest, a corrupt one, and one for other data sources are refused.
+head -n 1000 "${MANIFEST}" > "${MANIFEST_DIR}/cut.txt"
+sed '0,/^sprite\t/s/^\(sprite\t[^\t]*\t\)[0-9]*/\1-5/' "${MANIFEST}" > "${MANIFEST_DIR}/corrupt.txt"
+sed 's/^source\tresources$/source\tresources\nsource\tsome-plugin/' "${MANIFEST}" > "${MANIFEST_DIR}/plugin.txt"
+for BAD in cut:incomplete corrupt:"out of range" plugin:"other data sources"; do
+	OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/${BAD%%:*}.txt" --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+	[ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "${BAD#*:}" \
+		&& pass "a ${BAD%%:*} manifest is refused" \
+		|| fail "expected a ${BAD%%:*} manifest to be refused, got ${STATUS}: ${OUTPUT}"
+done
 rm -rf "${CONFIG}"
 
 # Test 8: landing parity. The same landing script passes with the manifest and
-# with images loaded the single-player way.
+# with images loaded the single-player way, along the same flight path. Take-off
+# placement is random, so both runs use the same fixed seed (--rngseed).
 for MODE in manifest images; do
 	CONFIG=$(new_config)
 	if [ "${MODE}" = manifest ]; then
-		OUTPUT=$(run_server --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+		OUTPUT=$(run_server --rngseed 7 --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 	else
-		OUTPUT=$(run_raw --server-load-images --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+		OUTPUT=$(run_raw --rngseed 7 --server-load-images --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 	fi
 	[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 3 passed, 0 failed" \
 		&& pass "landed on Earth with ${MODE}" \
 		|| fail "landing with ${MODE} failed (${STATUS}): ${OUTPUT}"
+	echo "${OUTPUT}" | grep -o "script: tick .* report .*" > "${MANIFEST_DIR}/path-${MODE}.txt"
 	rm -rf "${CONFIG}"
 done
+[ -s "${MANIFEST_DIR}/path-manifest.txt" ] && diff "${MANIFEST_DIR}/path-manifest.txt" "${MANIFEST_DIR}/path-images.txt" > /dev/null \
+	&& pass "both modes flew the same path: $(tail -n 1 "${MANIFEST_DIR}/path-manifest.txt")" \
+	|| fail "the flight paths differ: $(diff "${MANIFEST_DIR}/path-manifest.txt" "${MANIFEST_DIR}/path-images.txt" | head -n 6)"
 rm -rf "${MANIFEST_DIR}"
 
 exit ${FAILED}

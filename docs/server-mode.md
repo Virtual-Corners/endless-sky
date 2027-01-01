@@ -29,9 +29,11 @@ Server mode loads game data with `GameData::BeginLoad`'s `onlyLoadData` and `pre
 A data-only load leaves every sprite at zero size, but planet radii, landing, animation, optical tracking, and collisions all read sprite size, frames, area, and collision masks. The sprite manifest carries that data, so server mode never loads an image:
 
 - `--server-write-manifest` reads every sprite's 1x frames from the image files with the game's own decoding (`ImageBuffer::Read`). It records width, height, and frame count. For masked sprites (`ship/` and `asteroid/`), it also records the area (non-transparent pixels, averaged over frames) and the collision-mask outlines of every frame, traced by the game's own `Mask::Create`.
-- The manifest is stamped with the server build ID: the git commit, or `ES_SERVER_BUILD_ID` when set. Server mode refuses to start with "sprite manifest doesn't match this build" if the IDs differ, or if the manifest is missing.
-- `--server-check-manifest` re-reads the images and fails on any difference. It also rebuilds every mask from the manifest and checks that it collides exactly like the traced mask, on rays through and around it (this includes animated sprites).
-- `utils/server/server.Dockerfile` builds the game, runs the tests, writes and checks the manifest, and packs it into a runtime image with the binary and `data/` but no images, sounds, or shaders. A mismatch fails the image build.
+- The manifest is stamped with the server build ID: the git commit (plus `-dirty-<hash of the diff>` for uncommitted changes), or `ES_SERVER_BUILD_ID` when set. A build with neither is `unknown`, and server mode refuses to write or load a manifest for it. Server mode refuses to start with "sprite manifest doesn't match this build" if the IDs differ, or if the manifest is missing.
+- The manifest also lists its data sources (`resources`, then each plugin folder). A server whose config loads other plugins refuses it.
+- Every value is range-checked on load, each masked sprite must have one mask per frame, and the last line counts the sprites, so a cut-off or corrupt manifest is refused. An image that fails to decode fails the write.
+- `--server-check-manifest` re-reads the images and fails on any difference. It then runs the game's own image load (with deferred ship and asteroid sprites forced) and checks every sprite's size and every collision mask against it. It also rebuilds every mask from the manifest and checks that it collides like the traced mask, on rays through and around it (this includes animated sprites).
+- `utils/server/server.Dockerfile` needs `--build-arg BUILD_ID=<git commit>`, since the build context has no `.git`. It builds the game, runs the tests, writes and checks the manifest, and packs it into a runtime image with the binary and `data/` but no images, sounds, or shaders. A mismatch fails the image build.
 
 One known difference from single-player is deliberate. Upstream computes a deferred sprite's area (used by optical tracking) from a buffer whose pixels were never read, so single-player's value for ships and asteroids is effectively arbitrary. The manifest records the intended value: the counted pixels.
 
@@ -57,9 +59,10 @@ script
 	at 60 key d                                # a key press through the active panels
 	at 130 command "Forward thrust" 60         # hold an engine command for 60 ticks
 	at 200 expect moving                       # landed, flying, moving, faster-than <speed>, stopped, planet <name>, system <name>
+	at 210 report                              # logs the flagship position, velocity, and facing
 ```
 
-`tests/server/flight.txt` takes off from Earth, thrusts, and stops. `tests/server/landing.txt` takes off and lands again. The smoke tests run it twice, with the manifest and with images loaded the single-player way, and both must land on Earth.
+`tests/server/flight.txt` takes off from Earth, thrusts, and stops. `tests/server/landing.txt` takes off and lands again. The smoke tests run it twice, with the manifest and with images loaded the single-player way, and both must land on Earth. Take-off placement is random, so both runs pass Endless Sky's `--rngseed 7`, and the flagship's reported position, velocity, and facing every 20 ticks must match exactly between the two.
 
 ## Rules for changes to Endless Sky's own files
 

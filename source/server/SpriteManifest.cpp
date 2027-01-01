@@ -26,11 +26,15 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../Point.h"
 #include "ServerBuildId.h"
 #include "../image/Sprite.h"
+#include "../image/SpriteLoadManager.h"
 #include "../image/SpriteSet.h"
+#include "../TaskQueue.h"
 
 #include <atomic>
+#include <charconv>
+#include <cmath>
 #include <cstdio>
-#include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -61,8 +65,36 @@ namespace {
 
 	struct Manifest {
 		string build;
+		// The data sources the sprites came from: "resources", then plugin folders.
+		vector<string> sources;
 		map<string, Entry> sprites;
+		// Image files that failed to decode.
+		vector<string> errors;
 	};
+
+
+	// Limits a manifest must respect; anything outside them is corrupt.
+	const float MAX_SIZE = 100000.f;
+	const int MAX_FRAMES = 100000;
+
+
+	// Name the loaded data sources the same way on every machine: the resource
+	// folder's location differs between the build and the server image.
+	vector<string> SourceNames()
+	{
+		vector<string> names;
+		for(const filesystem::path &source : GameData::Sources())
+		{
+			if(names.empty())
+				names.push_back("resources");
+			else
+			{
+				const filesystem::path folder = source.has_filename() ? source : source.parent_path();
+				names.push_back(folder.filename().string());
+			}
+		}
+		return names;
+	}
 
 
 	// Collision masks exist only for these image folders (see ImageSet).
@@ -116,7 +148,7 @@ namespace {
 
 	// Read one sprite's data from its image files, using the same decoding and
 	// mask tracing as the game. Masks are kept too, if asked for.
-	Entry ReadSprite(const string &name, const FramePaths &paths, vector<Mask> *traced)
+	Entry ReadSprite(const string &name, const FramePaths &paths, vector<Mask> *traced, vector<string> &errors)
 	{
 		Entry entry;
 		if(paths.empty())
@@ -130,11 +162,20 @@ namespace {
 			buffer = make_unique<ImageBuffer>(loaded);
 			loaded = buffer->Read(paths[0], 0, !masked);
 		}
-		else if(masked)
+		else if(loaded && masked)
 			for(size_t i = 1; i < paths.size(); ++i)
-				buffer->Read(paths[i], static_cast<int>(i));
+				if(!buffer->Read(paths[i], static_cast<int>(i)))
+				{
+					// The game would skip this frame's mask; a manifest must not
+					// trace uninitialized pixels, so refuse the sprite outright.
+					errors.push_back(paths[i].path.string());
+					return Entry();
+				}
 		if(!loaded)
+		{
+			errors.push_back(paths[0].path.string());
 			return entry;
+		}
 
 		entry.width = buffer->Width();
 		entry.height = buffer->Height();
@@ -165,12 +206,23 @@ namespace {
 
 		Manifest manifest;
 		manifest.build = ServerBuildId();
+		manifest.sources = SourceNames();
 		vector<Entry> entries(work.size());
 		vector<vector<Mask>> masks(work.size());
+		vector<vector<string>> errors(work.size());
 		atomic<size_t> next = 0;
 		auto worker = [&]() {
 			for(size_t i = next++; i < work.size(); i = next++)
-				entries[i] = ReadSprite(work[i]->first, work[i]->second, traced ? &masks[i] : nullptr);
+			{
+				// An exception escaping a thread would end the process; record it.
+				try {
+					entries[i] = ReadSprite(work[i]->first, work[i]->second, traced ? &masks[i] : nullptr, errors[i]);
+				}
+				catch(const exception &e)
+				{
+					errors[i].push_back(work[i]->first + ": " + e.what());
+				}
+			}
 		};
 		vector<thread> threads;
 		for(unsigned i = 0; i < max(1u, thread::hardware_concurrency()); ++i)
@@ -181,10 +233,27 @@ namespace {
 		for(size_t i = 0; i < work.size(); ++i)
 		{
 			manifest.sprites[work[i]->first] = std::move(entries[i]);
+			manifest.errors.insert(manifest.errors.end(), errors[i].begin(), errors[i].end());
 			if(traced && !masks[i].empty())
 				(*traced)[work[i]->first] = std::move(masks[i]);
 		}
 		return manifest;
+	}
+
+
+	// Parse a number the way it was written, independent of the C locale.
+	template<class T>
+	bool ParseNumber(const char *&cursor, const char *end, T &value)
+	{
+		while(cursor < end && *cursor == ' ')
+			++cursor;
+		const auto result = from_chars(cursor, end, value);
+		if(result.ec != errc() || result.ptr == cursor)
+			return false;
+		cursor = result.ptr;
+		if constexpr(is_floating_point_v<T>)
+			return isfinite(value);
+		return true;
 	}
 
 
@@ -200,6 +269,11 @@ namespace {
 		int lineNumber = 0;
 		Entry *entry = nullptr;
 		FrameMask *mask = nullptr;
+		bool ended = false;
+		// Check that a finished sprite has one mask per frame, or none.
+		auto checkEntry = [&]() {
+			return !entry || entry->masks.empty() || static_cast<int>(entry->masks.size()) == entry->frames;
+		};
 		auto fail = [&](const string &why) {
 			error = path.string() + " line " + to_string(lineNumber) + ": " + why;
 			return false;
@@ -212,6 +286,8 @@ namespace {
 			const size_t tab = line.find('\t');
 			const string kind = line.substr(0, tab);
 			const string rest = tab == string::npos ? string() : line.substr(tab + 1);
+			if(ended)
+				return fail("text after the end line");
 			if(lineNumber == 1)
 			{
 				if(kind != HEADER || rest != to_string(FORMAT))
@@ -219,21 +295,30 @@ namespace {
 			}
 			else if(kind == "build")
 				manifest.build = rest;
+			else if(kind == "source")
+				manifest.sources.push_back(rest);
 			else if(kind == "sprite")
 			{
+				if(!checkEntry())
+					return fail("the previous sprite's masks don't match its frames");
 				// The name may contain spaces but never tabs.
 				const size_t nameEnd = rest.find('\t');
-				if(nameEnd == string::npos)
+				if(nameEnd == string::npos || !nameEnd)
 					return fail("malformed sprite line");
-				entry = &manifest.sprites[rest.substr(0, nameEnd)];
+				const string name = rest.substr(0, nameEnd);
+				if(manifest.sprites.contains(name))
+					return fail("sprite listed twice: " + name);
+				entry = &manifest.sprites[name];
 				mask = nullptr;
-				istringstream fields(rest.substr(nameEnd + 1));
-				string width, height, area;
-				if(!(fields >> width >> height >> entry->frames >> area))
+				const char *cursor = rest.c_str() + nameEnd + 1;
+				const char *end = rest.c_str() + rest.size();
+				if(!ParseNumber(cursor, end, entry->width) || !ParseNumber(cursor, end, entry->height)
+						|| !ParseNumber(cursor, end, entry->frames) || !ParseNumber(cursor, end, entry->area)
+						|| cursor != end)
 					return fail("malformed sprite line");
-				entry->width = strtof(width.c_str(), nullptr);
-				entry->height = strtof(height.c_str(), nullptr);
-				entry->area = strtod(area.c_str(), nullptr);
+				if(entry->width < 0.f || entry->width > MAX_SIZE || entry->height < 0.f || entry->height > MAX_SIZE
+						|| entry->frames < 0 || entry->frames > MAX_FRAMES || entry->area < 0.)
+					return fail("sprite values out of range: " + name);
 			}
 			else if(kind == "mask")
 			{
@@ -248,28 +333,40 @@ namespace {
 					return fail("outline before any mask");
 				Outline outline;
 				const char *cursor = rest.c_str();
-				while(*cursor)
+				const char *end = rest.c_str() + rest.size();
+				while(cursor < end)
 				{
-					char *end = nullptr;
-					const double x = strtod(cursor, &end);
-					if(end == cursor)
+					double x = 0.;
+					double y = 0.;
+					if(!ParseNumber(cursor, end, x) || !ParseNumber(cursor, end, y))
 						return fail("malformed outline");
-					cursor = end;
-					const double y = strtod(cursor, &end);
-					if(end == cursor)
-						return fail("malformed outline");
-					cursor = end;
 					outline.emplace_back(x, y);
-					while(*cursor == ' ')
-						++cursor;
 				}
+				if(outline.empty())
+					return fail("empty outline");
 				mask->push_back(std::move(outline));
+			}
+			else if(kind == "end")
+			{
+				// The last line counts the sprites, so a cut-off file is refused.
+				size_t count = 0;
+				const char *cursor = rest.c_str();
+				const char *end = rest.c_str() + rest.size();
+				if(!ParseNumber(cursor, end, count) || cursor != end || count != manifest.sprites.size())
+					return fail("the sprite count doesn't match");
+				if(!checkEntry())
+					return fail("the last sprite's masks don't match its frames");
+				ended = true;
 			}
 			else
 				return fail("unknown line \"" + kind + "\"");
 		}
 		if(lineNumber == 0)
 			return fail("the file is empty");
+		if(!ended)
+			return fail("the file is incomplete (no end line)");
+		if(manifest.sprites.empty())
+			return fail("the manifest lists no sprites");
 		return true;
 	}
 }
@@ -278,7 +375,17 @@ namespace {
 
 bool SpriteManifest::Write(const filesystem::path &path, string &error)
 {
+	if(!strcmp(ServerBuildId(), "unknown"))
+	{
+		error = "this build has no build ID (no git checkout and no ES_SERVER_BUILD_ID)";
+		return false;
+	}
 	const Manifest manifest = FromImages();
+	if(!manifest.errors.empty())
+	{
+		error = to_string(manifest.errors.size()) + " image(s) failed to decode, the first: " + manifest.errors.front();
+		return false;
+	}
 	ofstream out(path);
 	if(!out)
 	{
@@ -287,6 +394,8 @@ bool SpriteManifest::Write(const filesystem::path &path, string &error)
 	}
 	out << HEADER << '\t' << FORMAT << '\n';
 	out << "build\t" << manifest.build << '\n';
+	for(const string &source : manifest.sources)
+		out << "source\t" << source << '\n';
 	for(const auto &[name, entry] : manifest.sprites)
 	{
 		out << "sprite\t" << name << '\t' << Number(entry.width) << ' ' << Number(entry.height) << ' '
@@ -303,6 +412,7 @@ bool SpriteManifest::Write(const filesystem::path &path, string &error)
 			}
 		}
 	}
+	out << "end\t" << manifest.sprites.size() << '\n';
 	out.close();
 	if(!out)
 	{
@@ -319,18 +429,28 @@ bool SpriteManifest::Load(const filesystem::path &path, string &error)
 	Manifest manifest;
 	if(!Read(path, manifest, error))
 		return false;
-	if(manifest.build != ServerBuildId())
+	if(!strcmp(ServerBuildId(), "unknown") || manifest.build != ServerBuildId())
 	{
 		error = "sprite manifest doesn't match this build (manifest build \"" + manifest.build
 			+ "\", server build \"" + ServerBuildId() + "\")";
 		return false;
 	}
+	if(manifest.sources != SourceNames())
+	{
+		auto join = [](const vector<string> &names) {
+			string result;
+			for(const string &name : names)
+				result += (result.empty() ? "" : ", ") + name;
+			return result;
+		};
+		error = "sprite manifest was written for other data sources (manifest: " + join(manifest.sources)
+			+ "; loaded: " + join(SourceNames()) + ")";
+		return false;
+	}
 
 	for(auto &[name, entry] : manifest.sprites)
 	{
-		// SpriteSet hands out const sprites; this sprite object is owned by the
-		// set and is not const, so filling it in place is safe.
-		Sprite *sprite = const_cast<Sprite *>(SpriteSet::Get(name));
+		Sprite *sprite = SpriteSet::Modify(name);
 		if(entry.frames > 0 && entry.width > 0.f && entry.height > 0.f)
 		{
 			// Sprite only takes dimensions from a buffer. The pixels are never
@@ -370,6 +490,10 @@ bool SpriteManifest::Compare(const filesystem::path &path, string &report)
 	};
 	if(stored.build != live.build)
 		note("build: manifest \"" + stored.build + "\", this build \"" + live.build + "\"");
+	if(stored.sources != live.sources)
+		note("the data sources differ");
+	for(const string &failed : live.errors)
+		note("image failed to decode: " + failed);
 	for(const auto &[name, entry] : live.sprites)
 	{
 		auto it = stored.sprites.find(name);
@@ -438,6 +562,33 @@ bool SpriteManifest::Compare(const filesystem::path &path, string &report)
 			}
 		}
 	}
+	// Single-player parity: the game's own image pipeline (ImageSet, with its
+	// deferred loading forced) must produce the same sizes and masks. Area is
+	// left out: upstream counts it from unread pixels (see docs/server-mode.md).
+	int gameMasks = 0;
+	for(const auto &[name, entry] : stored.sprites)
+		if(IsMasked(name))
+			SpriteLoadManager::LoadDeferred(SpriteLoadManager::LoadingQueue(), SpriteSet::Get(name));
+	SpriteLoadManager::LoadingQueue().FinishAllTasks();
+	for(const auto &[name, entry] : stored.sprites)
+	{
+		const Sprite *sprite = SpriteSet::Get(name);
+		if(sprite->Width() != entry.width || sprite->Height() != entry.height)
+			note("size differs from the game's image load: " + name);
+		if(!IsMasked(name) || !sprite->HasDimensions())
+			continue;
+		const vector<Mask> &game = GameData::GetMaskManager().GetMasks(sprite, Point(1., 1.));
+		if(game.size() != entry.masks.size())
+		{
+			note("mask frame count differs from the game's image load: " + name);
+			continue;
+		}
+		for(size_t i = 0; i < game.size(); ++i, ++gameMasks)
+			if(game[i].Outlines() != entry.masks[i])
+				note("mask differs from the game's image load: " + name + " frame " + to_string(i));
+	}
+	out << "Matched " << gameMasks << " mask frames against the game's own image load.\n";
+
 	out << "Probed collisions on " << probedMasks << " mask frames (" << animatedFrames
 		<< " from animated sprites).\n";
 

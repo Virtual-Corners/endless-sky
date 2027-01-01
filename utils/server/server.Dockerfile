@@ -16,7 +16,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 	&& rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 # The server build ID; the sprite manifest is stamped with it.
-ARG BUILD_ID=unknown
+ARG BUILD_ID
+RUN test -n "$BUILD_ID" || (echo "Pass --build-arg BUILD_ID=<git commit>." >&2; exit 1)
 ENV ES_SERVER_BUILD_ID=${BUILD_ID}
 COPY . .
 RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DES_USE_VCPKG=OFF \

@@ -1,8 +1,34 @@
 # Take off, then land again with Endless Sky's land command. Landing reads each
 # planet's sprite size, so this only passes when sprite data matches single-player.
+# The smoke tests also compare the reported flight path, every 20 ticks until
+# well after landing, between the two modes (with a fixed random seed).
 script
 	at 60 key d
 	at 120 expect flying
 	at 130 command "Land on planet / station" 1
+	at 140 report
+	at 160 report
+	at 180 report
+	at 200 report
+	at 220 report
+	at 240 report
+	at 260 report
+	at 280 report
+	at 300 report
+	at 320 report
+	at 340 report
+	at 360 report
+	at 380 report
+	at 400 report
+	at 420 report
+	at 440 report
+	at 460 report
+	at 480 report
+	at 500 report
+	at 520 report
+	at 540 report
+	at 560 report
+	at 580 report
+	at 600 report
 	at 1500 expect landed
 	at 1500 expect planet Earth

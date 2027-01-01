@@ -1,5 +1,5 @@
-# Writes the server build ID (the git commit, with "-dirty" for uncommitted
-# changes) into a header, touching it only when the ID changes.
+# Writes the server build ID (the git commit, with "-dirty" and a hash of the
+# diff for uncommitted changes) into a header, touching it only when the ID changes.
 # Inputs: SOURCE_DIR, OUTPUT. The ES_SERVER_BUILD_ID environment variable, if
 # set, overrides the git commit (for builds without a git checkout).
 if(DEFINED ENV{ES_SERVER_BUILD_ID} AND NOT "$ENV{ES_SERVER_BUILD_ID}" STREQUAL "")
@@ -12,6 +12,17 @@ execute_process(
 	OUTPUT_STRIP_TRAILING_WHITESPACE
 	ERROR_QUIET
 	RESULT_VARIABLE RESULT)
+endif()
+# Two different sets of uncommitted changes must not share an ID: add a hash
+# of the diff to "-dirty".
+if(RESULT EQUAL 0 AND BUILD_ID MATCHES "-dirty$")
+	execute_process(
+		COMMAND git -c safe.directory=* -C "${SOURCE_DIR}" diff HEAD
+		OUTPUT_VARIABLE DIFF
+		ERROR_QUIET)
+	string(SHA1 DIFF_HASH "${DIFF}")
+	string(SUBSTRING "${DIFF_HASH}" 0 12 DIFF_HASH)
+	set(BUILD_ID "${BUILD_ID}-${DIFF_HASH}")
 endif()
 if(NOT RESULT EQUAL 0 OR BUILD_ID STREQUAL "")
 	set(BUILD_ID "unknown")

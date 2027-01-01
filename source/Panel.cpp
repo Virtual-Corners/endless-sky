@@ -35,6 +35,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include <ranges>
 #include <vector>
 
+// server-mode hook: server/ServerMode.h, included above, lets DoHelp skip help dialogs.
+
 using namespace std;
 
 
