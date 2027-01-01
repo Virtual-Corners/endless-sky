@@ -20,7 +20,7 @@ endless-sky --server --config <config dir> --server-check-manifest <file>
 - `--server-load-images` loads images the single-player way instead of the manifest. Parity tests use it.
 - `--server-port <port>` listens on `127.0.0.1:<port>` for one controller, authenticated by the `ES_SERVER_TOKEN` environment variable. See `server-protocol.md`. The simulation doesn't tick until the controller authenticates, and stops when it disconnects. Exit status 2 means a protocol error.
 - `--server-connect-timeout <seconds>` is how long to wait for the controller (default 30).
-- `--server-tick-stats` logs, when the run ends, each tick's work time (wall and whole-process CPU, as mean, 99th percentile, and max in ms) and the process's resident and peak memory. CPU and memory figures are Linux-only.
+- `--server-tick-stats` logs, when the run ends, each tick's work time after the first 300 ticks (wall and whole-process CPU, as mean, nearest-rank 99th percentile, and max in ms), the process's CPU over the whole run, and its resident and peak memory. The first 300 ticks are left out so loading doesn't skew the figures. CPU and memory figures are Linux-only.
 - `--server-debug-protocol` prints every protocol message, in development builds only (`server-protocol.md`).
 - `--tq-threads N` caps Endless Sky's worker pool, as in the normal game.
 
