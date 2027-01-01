@@ -39,8 +39,8 @@ class UI;
 // "key" sends a key press and release through the active panels, exactly as a
 // keyboard would. "command" holds an engine command for the given number of
 // ticks. "expect" checks the game state at that tick: landed, flying, moving,
-// stopped, "planet <name>", or "system <name>". Failed expectations are logged
-// and counted.
+// "faster-than <speed>", stopped (in flight), "planet <name>", or
+// "system <name>". Failed expectations are logged and counted.
 class ServerScript {
 public:
 	bool Load(const std::filesystem::path &path, std::string &error);

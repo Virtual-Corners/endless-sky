@@ -202,6 +202,9 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 			if(!options.script.empty())
 				script.Step(clock.Ticks(), gamePanels, *mainPanel, player);
 			gamePanels.StepAll();
+			// Finish this tick's physics before timing it, so a slow step shows
+			// up as an overrun and the next tick starts from settled state.
+			mainPanel->GetEngine().Wait();
 
 			const TickClock::Clock::time_point now = TickClock::Clock::now();
 			const TickClock::Clock::time_point wake = now + clock.EndTick(now);
@@ -229,9 +232,11 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 			+ to_string(clock.TotalOverruns()) + " overrun(s).");
 		if(!options.script.empty())
 		{
-			Log("script: " + to_string(script.Passes()) + " passed, " + to_string(script.Failures()) + " failed.",
-				script.Failures() ? Logger::Level::ERROR : Logger::Level::INFO);
-			if(script.Failures())
+			const bool finished = script.IsDone(clock.Ticks());
+			Log("script: " + to_string(script.Passes()) + " passed, " + to_string(script.Failures()) + " failed"
+				+ (finished ? "." : "; stopped before the script finished."),
+				script.Failures() || !finished ? Logger::Level::ERROR : Logger::Level::INFO);
+			if(script.Failures() || !finished)
 				return 1;
 		}
 	}

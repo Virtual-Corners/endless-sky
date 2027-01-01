@@ -39,7 +39,7 @@ Scripts are Endless Sky data files. Each step runs at a tick:
 script
 	at 60 key d                                # a key press through the active panels
 	at 130 command "Forward thrust" 60         # hold an engine command for 60 ticks
-	at 200 expect moving                       # landed, flying, moving, stopped, planet <name>, system <name>
+	at 200 expect moving                       # landed, flying, moving, faster-than <speed>, stopped, planet <name>, system <name>
 ```
 
 `tests/server/flight.txt` takes off from Earth, thrusts, and stops.

@@ -27,6 +27,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../UI.h"
 
 #include <algorithm>
+#include <charconv>
 #include <map>
 
 using namespace std;
@@ -55,6 +56,17 @@ namespace {
 #endif
 		panels.Handle(event);
 	}
+
+
+	// Scripts stay far below this, so tick sums can never overflow.
+	constexpr uint64_t MAX_TICKS = 1000000000;
+
+	// Parse a whole number of ticks, rejecting signs, fractions, and junk.
+	bool ParseTicks(const string &text, uint64_t &ticks)
+	{
+		const auto [end, status] = from_chars(text.data(), text.data() + text.size(), ticks);
+		return status == errc() && end == text.data() + text.size() && ticks <= MAX_TICKS;
+	}
 }
 
 
@@ -70,12 +82,11 @@ bool ServerScript::Load(const filesystem::path &path, string &error)
 		{
 			Action action;
 			action.line = static_cast<int>(actions.size()) + 1;
-			if(node.Size() < 3 || node.Token(0) != "at" || !node.IsNumber(1) || node.Value(1) < 0)
+			if(node.Size() < 3 || node.Token(0) != "at" || !ParseTicks(node.Token(1), action.tick))
 			{
 				error = "step " + to_string(action.line) + ": expected \"at <tick> <key|command|expect> ...\"";
 				return false;
 			}
-			action.tick = static_cast<uint64_t>(node.Value(1));
 			const string &verb = node.Token(2);
 			if(verb == "key" && node.Size() == 4)
 			{
@@ -103,12 +114,11 @@ bool ServerScript::Load(const filesystem::path &path, string &error)
 				}
 				if(node.Size() == 5)
 				{
-					if(!node.IsNumber(4) || node.Value(4) < 1)
+					if(!ParseTicks(node.Token(4), action.duration) || !action.duration)
 					{
 						error = "step " + to_string(action.line) + ": the duration must be at least 1 tick";
 						return false;
 					}
-					action.duration = static_cast<uint64_t>(node.Value(4));
 				}
 			}
 			else if(verb == "expect" && node.Size() >= 4)
@@ -206,9 +216,16 @@ bool ServerScript::Check(const Action &action, UI &panels, MainPanel &mainPanel,
 	else if(want[0] == "flying")
 		result = inFlight;
 	else if(want[0] == "moving")
-		result = inFlight && speed > .01;
+		result = inFlight && flagship && speed > .01;
+	else if(want[0] == "faster-than" && want.size() == 2)
+	{
+		double minimum = 0.;
+		const auto [end, status] = from_chars(want[1].data(), want[1].data() + want[1].size(), minimum);
+		result = inFlight && flagship && status == errc() && end == want[1].data() + want[1].size()
+			&& speed > minimum;
+	}
 	else if(want[0] == "stopped")
-		result = speed <= .01;
+		result = inFlight && flagship && speed <= .01;
 	else if(want[0] == "planet" && want.size() == 2)
 	{
 		actual = player.GetPlanet() ? player.GetPlanet()->TrueName() : "none";

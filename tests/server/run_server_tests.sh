@@ -30,7 +30,7 @@ export SDL_VIDEODRIVER=none-available
 
 # Every run is bounded so a hang fails instead of stalling CI.
 run_server() {
-	timeout 120 "${EXECUTABLE}" --server --resources "${RESOURCES}" "$@"
+	timeout --kill-after=5s 120s "${EXECUTABLE}" --server --resources "${RESOURCES}" "$@"
 }
 
 # Test 1: 600 ticks at 60 ticks per second take about ten seconds and exit 0.
@@ -72,9 +72,17 @@ rm -rf "${CONFIG}"
 # Test 4: the simulation runs in flight: take off, thrust, and stop.
 CONFIG=$(new_config)
 OUTPUT=$(run_server --server-script "${HERE}/flight.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
-[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 6 passed, 0 failed" \
+[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 7 passed, 0 failed" \
 	&& pass "took off, flew, and stopped under server mode" \
 	|| fail "flight script failed (${STATUS}): ${OUTPUT}"
+rm -rf "${CONFIG}"
+
+# Test 5: a script stopped before its last step fails instead of passing.
+CONFIG=$(new_config)
+OUTPUT=$(run_server --server-script "${HERE}/flight.txt" --server-ticks 100 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "stopped before the script finished" \
+	&& pass "a truncated script fails" \
+	|| fail "a truncated script didn't fail (${STATUS}): ${OUTPUT}"
 rm -rf "${CONFIG}"
 
 exit ${FAILED}

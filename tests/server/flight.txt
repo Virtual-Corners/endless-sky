@@ -8,5 +8,7 @@ script
 	at 120 expect system Sol
 	at 130 command "Forward thrust" 60
 	at 200 expect moving
+	# Departure leaves the ship at speed 1; thrust must add to it.
+	at 200 expect faster-than 2
 	at 210 command "Stop your ship" 240
 	at 460 expect stopped
