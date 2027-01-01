@@ -29,6 +29,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../StellarObject.h"
 #include "../System.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -200,11 +201,18 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 	}
 
 	Protocol::Writer snapshot(Protocol::Type::SNAPSHOT);
-	snapshot.U64(tick).U8((planet ? 1 : 0) | (flagship ? 2 : 0)).Str(planet ? planet->TrueName() : string())
-		.U32(flagshipId).U32(targetId).U32(targetStellarId);
+	// Endless Sky keeps a destroyed flagship as the player's flagship (the game
+	// is over, but nothing clears it), so it's flagged rather than left out.
+	const bool destroyed = flagship && flagship->IsDestroyed();
+	snapshot.U64(tick).U8((planet ? 1 : 0) | (flagship ? 2 : 0) | (destroyed ? 4 : 0))
+		.Str(planet ? planet->TrueName() : string()).U32(flagshipId).U32(targetId).U32(targetStellarId);
+	// A destroyed ship's hull is negative, so fractions are clamped to the range
+	// the protocol promises.
+	auto fraction = [](double value) { return static_cast<float>(max(0., min(1., value))); };
 	if(flagship)
-		snapshot.F32(flagship->ShieldFraction()).F32(flagship->HullFraction()).F32(flagship->EnergyFraction())
-			.F32(flagship->HeatFraction()).F32(flagship->FuelFraction());
+		snapshot.F32(fraction(flagship->ShieldFraction())).F32(fraction(flagship->HullFraction()))
+			.F32(fraction(flagship->EnergyFraction())).F32(static_cast<float>(max(0., flagship->HeatFraction())))
+			.F32(fraction(flagship->FuelFraction()));
 	else
 		snapshot.F32(0.f).F32(0.f).F32(0.f).F32(0.f).F32(0.f);
 	snapshot.U16(count).Raw(objects);

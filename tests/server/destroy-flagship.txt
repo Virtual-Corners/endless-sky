@@ -1,0 +1,7 @@
+# For the protocol test of a lost flagship: take off from Earth, then destroy
+# the flagship. protocol_client.py checks the snapshots before and after.
+script
+	at 30 key d
+	at 150 expect flying
+	at 300 destroy-flagship
+	at 360 report

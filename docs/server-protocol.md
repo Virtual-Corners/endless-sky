@@ -2,7 +2,7 @@
 
 Server mode (see `server-mode.md`) is driven by one controller over a socket. This document is the protocol's contract. It's generic: it describes one pilot's universe and knows nothing about any particular front end.
 
-**Protocol version: 1.** Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
+**Protocol version: 2.** Version 2 added the snapshot's flagship-destroyed flag. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
 
 ## Connection
 
@@ -90,13 +90,13 @@ Sent on every tick whose number is a multiple of `interval` (from `AUTH`), after
 | Field | Type | Notes |
 |---|---|---|
 | tick | u64 | The tick this snapshot describes. |
-| flags | u8 | Bit 0: landed. Bit 1: the pilot has a flagship. |
+| flags | u8 | Bit 0: landed. Bit 1: the pilot has a flagship. Bit 2: the flagship is destroyed (Endless Sky keeps a destroyed flagship as the pilot's flagship, so bit 1 stays set). |
 | planet | str | The planet landed on, or empty. |
 | flagship | u32 | The flagship's object id, or 0. |
 | target | u32 | The flagship's target ship's object id, or 0. |
 | target stellar | u32 | The object id of the stellar object the flagship is headed for (set by `LAND`), or 0. |
 | shields | f32 | Flagship shields, 0 to 1. |
-| hull | f32 | Flagship hull, 0 to 1. |
+| hull | f32 | Flagship hull, 0 to 1 (0 once destroyed). |
 | energy | f32 | Flagship energy, 0 to 1. |
 | heat | f32 | Flagship heat, 0 to 1 (can exceed 1 when overheated). |
 | fuel | f32 | Flagship fuel, 0 to 1. |
@@ -165,14 +165,14 @@ Server mode hands the held keys to Endless Sky's engine in place of the keyboard
 | 6 | `SECONDARY` | | 21 | `MOUSE_TURNING_HOLD` |
 | 7 | `SELECT` | | 22 | `AIM_TURRET_HOLD` |
 | 8 | `LAND` | | 23 | `FIGHT` |
-| 9 | `BOARD` (refused in version 1) | | 24 | `GATHER` |
-| 10 | `HAIL` (refused in version 1) | | 25 | `HOLD_POSITION` |
-| 11 | `SCAN` (refused in version 1) | | 26 | `HOLD_FIRE` |
-| 12 | `JUMP` | | 27 | `AMMO` (refused in version 1) |
+| 9 | `BOARD` (refused) | | 24 | `GATHER` |
+| 10 | `HAIL` (refused) | | 25 | `HOLD_POSITION` |
+| 11 | `SCAN` (refused) | | 26 | `HOLD_FIRE` |
+| 12 | `JUMP` | | 27 | `AMMO` (refused) |
 | 13 | `FLEET_JUMP` | | 28 | `HARVEST` |
 | 14 | `TARGET` | | 29 | `TAKE_OFF` |
 
-Bits 30 to 63 are reserved. `BOARD`, `HAIL`, and `SCAN` keep their numbers but are refused like reserved bits, since they open screens (boarding, hailing, scan results) that version 1 gives the controller no way to close. `AMMO` is refused too: it's a main-screen key (a preference toggle) that the engine never reads. The wire numbering is the protocol's own and doesn't follow Endless Sky's internal command bits.
+Bits 30 to 63 are reserved. `BOARD`, `HAIL`, and `SCAN` keep their numbers but are refused like reserved bits, since they open screens (boarding, hailing, scan results) that the protocol gives the controller no way to close. `AMMO` is refused too: it's a main-screen key (a preference toggle) that the engine never reads. The wire numbering is the protocol's own and doesn't follow Endless Sky's internal command bits.
 
 `TAKE_OFF` is server mode's own: a new press made while landed presses the planet screen's depart key, so the planet's own departure checks run. A press held while the planet screen isn't on top yet (it opens a tick after landing) waits for it. It's never sent to any other screen: a mission dialog reads that key as "decline". If a departure check opens a warning dialog, the pilot stays landed; dialogs come with a later issue. Elsewhere `TAKE_OFF` does nothing.
 

@@ -32,7 +32,7 @@ import tempfile
 import time
 
 EXECUTABLE, RESOURCES, MANIFEST, CONFIG_TEMPLATE, FLIGHT = sys.argv[1:6]
-VERSION = 1
+VERSION = 2
 MAGIC = 0x56535345
 HELLO, AUTH, READY, PING, PONG, SPRITE, SNAPSHOT, SYSTEM, ERROR = 1, 2, 3, 0x10, 0x11, 0x20, 0x21, 0x22, 0x7F
 COMMAND = 0x30
@@ -330,10 +330,10 @@ class Pilot:
 	"""Drives one server-mode session: each step sends held keys every snapshot
 	until its check passes or its time runs out."""
 
-	def __init__(self, name, save="Command Pilot.txt"):
+	def __init__(self, name, save="Command Pilot.txt", extra=()):
 		self.name = name
 		self.token = secrets.token_hex(16)
-		self.server = Server(self.token, save=save)
+		self.server = Server(self.token, extra=extra, save=save)
 		self.sock = self.server.connect()
 		self.sprites, self.systems, self.last = {}, [], None
 		if not self.sock:
@@ -538,6 +538,39 @@ def scenario_jump(fleet, shifted=False):
 		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
 
 
+def scenario_destroyed_flagship():
+	"""A destroyed flagship stays the pilot's flagship in Endless Sky; the snapshot
+	flags it (bit 2) and keeps its fractions in range."""
+	name = "destroyed flagship"
+	script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "destroy-flagship.txt")
+	try:
+		pilot = Pilot(name, save="Server Pilot.txt", extra=("--server-script", script))
+	except (RuntimeError, OSError, EOFError) as error:
+		result(False, f"{name}: {error}")
+		return
+	try:
+		before = pilot.hold(20, 0, send=False, until=lambda s: 200 <= s.tick < 300)
+		after = pilot.hold(20, 0, send=False, until=lambda s: s.tick >= 330)
+		result(before is not None and before.flags & 2 and not before.flags & 4 and not before.landed,
+			f"{name}: in flight before, the destroyed bit is clear (flags {before.flags if before else None})")
+		result(after is not None and after.flags & 2 and after.flags & 4,
+			f"{name}: after, the pilot still has a flagship and it's flagged destroyed"
+			f" (flags {after.flags if after else None})")
+		result(after is not None and all(0 <= v <= 1 for v in after.stats[:3] + after.stats[4:])
+			and after.stats[1] == 0 and after.stats[3] >= 0,
+			f"{name}: fractions stay in range, hull 0 (stats {after.stats if after else None})")
+		# The script ends at tick 360; server mode then exits on its own.
+		try:
+			pilot.hold(20, 0, send=False)
+		except (OSError, EOFError):
+			pass
+	except (OSError, EOFError, TypeError, IndexError) as error:
+		result(False, f"{name} stopped: {error!r}\n" + pilot.server.output()[-2000:])
+	finally:
+		status, output = pilot.close()
+		result(status == 0, f"{name}: server mode exits 0 when the script ends (exit {status})")
+
+
 def scenario_no_token():
 	server = Server("", env_token=False)
 	try:
@@ -570,13 +603,13 @@ refused("an unknown message type is refused after AUTH",
 	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(frame(0x55))), "unexpected message")
 refused("a COMMAND holding a reserved key bit is refused",
 	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(1 << 40))), "reserved key bits")
-refused("a COMMAND holding AMMO is refused in version 1",
+refused("a COMMAND holding AMMO is refused",
 	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["AMMO"]))),
 	"reserved key bits")
-refused("a COMMAND holding SCAN is refused in version 1",
+refused("a COMMAND holding SCAN is refused",
 	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["SCAN"]))),
 	"reserved key bits")
-refused("a COMMAND holding HAIL is refused in version 1",
+refused("a COMMAND holding HAIL is refused",
 	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["HAIL"]))),
 	"reserved key bits")
 refused("a COMMAND with a non-finite aim point is refused",
@@ -589,6 +622,7 @@ scenario_flight_commands()
 scenario_jump(True)
 scenario_jump(False)
 scenario_jump(True, shifted=True)
+scenario_destroyed_flagship()
 scenario_timeout()
 scenario_no_token()
 sys.exit(1 if FAILED else 0)
