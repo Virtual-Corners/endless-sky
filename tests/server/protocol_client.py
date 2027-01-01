@@ -38,553 +38,553 @@ HELLO, AUTH, READY, PING, PONG, SPRITE, SNAPSHOT, SYSTEM, ERROR = 1, 2, 3, 0x10,
 COMMAND = 0x30
 # COMMAND wire bits (docs/server-protocol.md).
 KEYS = ["FORWARD", "LEFT", "RIGHT", "BACK", "AFTERBURNER", "PRIMARY", "SECONDARY", "SELECT", "LAND", "BOARD", "HAIL",
-    "SCAN", "JUMP", "FLEET_JUMP", "TARGET", "NEAREST", "NEAREST_ASTEROID", "DEPLOY", "CLOAK", "AUTOSTEER", "SHIFT",
-    "MOUSE_TURNING_HOLD", "AIM_TURRET_HOLD", "FIGHT", "GATHER", "HOLD_POSITION", "HOLD_FIRE", "AMMO", "HARVEST",
-    "TAKE_OFF"]
+	"SCAN", "JUMP", "FLEET_JUMP", "TARGET", "NEAREST", "NEAREST_ASTEROID", "DEPLOY", "CLOAK", "AUTOSTEER", "SHIFT",
+	"MOUSE_TURNING_HOLD", "AIM_TURRET_HOLD", "FIGHT", "GATHER", "HOLD_POSITION", "HOLD_FIRE", "AMMO", "HARVEST",
+	"TAKE_OFF"]
 BIT = {name: 1 << i for i, name in enumerate(KEYS)}
 FAILED = 0
 
 
 def result(ok, text):
-    global FAILED
-    print(("PASS: " if ok else "FAIL: ") + text, flush=True)
-    if not ok:
-        FAILED += 1
+	global FAILED
+	print(("PASS: " if ok else "FAIL: ") + text, flush=True)
+	if not ok:
+		FAILED += 1
 
 
 def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+	with socket.socket() as s:
+		s.bind(("127.0.0.1", 0))
+		return s.getsockname()[1]
 
 
 class Server:
-    def __init__(self, token, extra=(), env_token=True, save="Server Pilot.txt"):
-        self.port = free_port()
-        self.config = tempfile.mkdtemp()
-        shutil.copytree(CONFIG_TEMPLATE, self.config, dirs_exist_ok=True)
-        with open(os.path.join(self.config, "recent.txt"), "w") as f:
-            f.write(os.path.join(self.config, "saves", save) + "\n")
-        env = dict(os.environ)
-        env.pop("DISPLAY", None)
-        env["SDL_VIDEODRIVER"] = "none-available"
-        if env_token:
-            env["ES_SERVER_TOKEN"] = token
-        else:
-            env.pop("ES_SERVER_TOKEN", None)
-        self.log = tempfile.TemporaryFile()
-        self.process = subprocess.Popen(
-            [EXECUTABLE, "--server", "--resources", RESOURCES, "--config", self.config,
-             "--server-manifest", MANIFEST, "--server-port", str(self.port), *extra],
-            stdout=self.log, stderr=subprocess.STDOUT, env=env)
+	def __init__(self, token, extra=(), env_token=True, save="Server Pilot.txt"):
+		self.port = free_port()
+		self.config = tempfile.mkdtemp()
+		shutil.copytree(CONFIG_TEMPLATE, self.config, dirs_exist_ok=True)
+		with open(os.path.join(self.config, "recent.txt"), "w") as f:
+			f.write(os.path.join(self.config, "saves", save) + "\n")
+		env = dict(os.environ)
+		env.pop("DISPLAY", None)
+		env["SDL_VIDEODRIVER"] = "none-available"
+		if env_token:
+			env["ES_SERVER_TOKEN"] = token
+		else:
+			env.pop("ES_SERVER_TOKEN", None)
+		self.log = tempfile.TemporaryFile()
+		self.process = subprocess.Popen(
+			[EXECUTABLE, "--server", "--resources", RESOURCES, "--config", self.config,
+			"--server-manifest", MANIFEST, "--server-port", str(self.port), *extra],
+			stdout=self.log, stderr=subprocess.STDOUT, env=env)
 
-    def connect(self, timeout=60):
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if self.process.poll() is not None:
-                return None
-            try:
-                return socket.create_connection(("127.0.0.1", self.port), timeout=30)
-            except OSError:
-                time.sleep(0.1)
-        return None
+	def connect(self, timeout=60):
+		deadline = time.time() + timeout
+		while time.time() < deadline:
+			if self.process.poll() is not None:
+				return None
+			try:
+				return socket.create_connection(("127.0.0.1", self.port), timeout=30)
+			except OSError:
+				time.sleep(0.1)
+		return None
 
-    def wait(self, timeout=30):
-        try:
-            return self.process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            return "timeout"
+	def wait(self, timeout=30):
+		try:
+			return self.process.wait(timeout=timeout)
+		except subprocess.TimeoutExpired:
+			self.process.kill()
+			return "timeout"
 
-    def output(self):
-        self.log.seek(0)
-        return self.log.read().decode(errors="replace")
+	def output(self):
+		self.log.seek(0)
+		return self.log.read().decode(errors="replace")
 
-    def close(self):
-        if self.process.poll() is None:
-            self.process.kill()
-            self.process.wait()
-        shutil.rmtree(self.config, ignore_errors=True)
+	def close(self):
+		if self.process.poll() is None:
+			self.process.kill()
+			self.process.wait()
+		shutil.rmtree(self.config, ignore_errors=True)
 
 
 def frame(kind, body=b""):
-    return struct.pack("<IB", len(body) + 1, kind) + body
+	return struct.pack("<IB", len(body) + 1, kind) + body
 
 
 def string(text):
-    data = text.encode()
-    return struct.pack("<H", len(data)) + data
+	data = text.encode()
+	return struct.pack("<H", len(data)) + data
 
 
 def read_exact(sock, count):
-    data = b""
-    while len(data) < count:
-        chunk = sock.recv(count - len(data))
-        if not chunk:
-            raise EOFError
-        data += chunk
-    return data
+	data = b""
+	while len(data) < count:
+		chunk = sock.recv(count - len(data))
+		if not chunk:
+			raise EOFError
+		data += chunk
+	return data
 
 
 def read_frame(sock):
-    length, kind = struct.unpack("<IB", read_exact(sock, 5))
-    return kind, read_exact(sock, length - 1)
+	length, kind = struct.unpack("<IB", read_exact(sock, 5))
+	return kind, read_exact(sock, length - 1)
 
 
 class Body:
-    def __init__(self, data):
-        self.data, self.offset = data, 0
+	def __init__(self, data):
+		self.data, self.offset = data, 0
 
-    def take(self, fmt):
-        values = struct.unpack_from("<" + fmt, self.data, self.offset)
-        self.offset += struct.calcsize("<" + fmt)
-        return values if len(values) > 1 else values[0]
+	def take(self, fmt):
+		values = struct.unpack_from("<" + fmt, self.data, self.offset)
+		self.offset += struct.calcsize("<" + fmt)
+		return values if len(values) > 1 else values[0]
 
-    def string(self):
-        length = self.take("H")
-        text = self.data[self.offset:self.offset + length].decode()
-        self.offset += length
-        return text
+	def string(self):
+		length = self.take("H")
+		text = self.data[self.offset:self.offset + length].decode()
+		self.offset += length
+		return text
 
 
 def handshake(sock, token, version=VERSION, interval=1):
-    kind, body = read_frame(sock)
-    reader = Body(body)
-    hello = (kind, reader.take("I"), reader.take("H"), reader.string())
-    sock.sendall(frame(AUTH, struct.pack("<H", version) + string(token) + struct.pack("<B", interval)))
-    return hello
+	kind, body = read_frame(sock)
+	reader = Body(body)
+	hello = (kind, reader.take("I"), reader.take("H"), reader.string())
+	sock.sendall(frame(AUTH, struct.pack("<H", version) + string(token) + struct.pack("<B", interval)))
+	return hello
 
 
 def refused(name, send, expect_text, extra=()):
-    """Start a server, connect, do something wrong, and expect exit 2 with an ERROR."""
-    token = secrets.token_hex(16)
-    server = Server(token, extra)
-    try:
-        sock = server.connect()
-        if not sock:
-            result(False, name + ": couldn't connect\n" + server.output())
-            return
-        got_error = ""
-        try:
-            send(sock, token)
-            while True:
-                kind, body = read_frame(sock)
-                if kind == ERROR:
-                    got_error = Body(body).string()
-        except (EOFError, ConnectionResetError, socket.timeout):
-            pass
-        status = server.wait()
-        output = server.output()
-        ok = status == 2 and expect_text in got_error and token not in output and token not in got_error
-        result(ok, f"{name} (exit {status}, ERROR \"{got_error}\")" + ("" if ok else "\n" + output[-2000:]))
-    finally:
-        server.close()
+	"""Start a server, connect, do something wrong, and expect exit 2 with an ERROR."""
+	token = secrets.token_hex(16)
+	server = Server(token, extra)
+	try:
+		sock = server.connect()
+		if not sock:
+			result(False, name + ": couldn't connect\n" + server.output())
+			return
+		got_error = ""
+		try:
+			send(sock, token)
+			while True:
+				kind, body = read_frame(sock)
+				if kind == ERROR:
+					got_error = Body(body).string()
+		except (EOFError, ConnectionResetError, socket.timeout):
+			pass
+		status = server.wait()
+		output = server.output()
+		ok = status == 2 and expect_text in got_error and token not in output and token not in got_error
+		result(ok, f"{name} (exit {status}, ERROR \"{got_error}\")" + ("" if ok else "\n" + output[-2000:]))
+	finally:
+		server.close()
 
 
 def scenario_stream():
-    token = secrets.token_hex(16)
-    server = Server(token, ["--server-script", FLIGHT])
-    try:
-        # A port probe that connects and closes at once must not stop the server.
-        probe = server.connect()
-        if probe:
-            probe.close()
-        sock = server.connect()
-        if not sock:
-            result(False, "stream: couldn't connect\n" + server.output())
-            return
-        kind, magic, version, build = handshake(sock, token, interval=2)
-        result(server.process.poll() is None, "a port probe before the controller doesn't stop server mode")
-        result(kind == HELLO and magic == MAGIC and version == VERSION and build,
-            f"HELLO carries magic, version {version}, and build \"{build[:12]}...\"")
-        kind, body = read_frame(sock)
-        if kind != READY:
-            time.sleep(1)
-            result(False, f"AUTH with the right token gets READY (got type {kind})\n" + server.output()[-3000:])
-            return
-        result(True, "AUTH with the right token gets READY")
+	token = secrets.token_hex(16)
+	server = Server(token, ["--server-script", FLIGHT])
+	try:
+		# A port probe that connects and closes at once must not stop the server.
+		probe = server.connect()
+		if probe:
+			probe.close()
+		sock = server.connect()
+		if not sock:
+			result(False, "stream: couldn't connect\n" + server.output())
+			return
+		kind, magic, version, build = handshake(sock, token, interval=2)
+		result(server.process.poll() is None, "a port probe before the controller doesn't stop server mode")
+		result(kind == HELLO and magic == MAGIC and version == VERSION and build,
+			f"HELLO carries magic, version {version}, and build \"{build[:12]}...\"")
+		kind, body = read_frame(sock)
+		if kind != READY:
+			time.sleep(1)
+			result(False, f"AUTH with the right token gets READY (got type {kind})\n" + server.output()[-3000:])
+			return
+		result(True, "AUTH with the right token gets READY")
 
-        # Once the controller is attached, server mode stops listening.
-        try:
-            extra = socket.create_connection(("127.0.0.1", server.port), timeout=5)
-            extra.close()
-            result(False, "a second connection is refused")
-        except ConnectionRefusedError:
-            result(True, "a second connection is refused")
+		# Once the controller is attached, server mode stops listening.
+		try:
+			extra = socket.create_connection(("127.0.0.1", server.port), timeout=5)
+			extra.close()
+			result(False, "a second connection is refused")
+		except ConnectionRefusedError:
+			result(True, "a second connection is refused")
 
-        sock.sendall(frame(PING, struct.pack("<I", 424242)))
-        sprites, systems, snapshots, pong = {}, [], [], None
-        undeclared, bad_fractions, bad_ids = 0, 0, 0
-        try:
-            while True:
-                kind, body = read_frame(sock)
-                reader = Body(body)
-                if kind == SPRITE:
-                    sprite = reader.take("I")
-                    sprites[sprite] = reader.string()
-                elif kind == SYSTEM:
-                    systems.append(reader.string())
-                elif kind == PONG:
-                    pong = reader.take("I")
-                elif kind == SNAPSHOT:
-                    tick, flags = reader.take("Q"), reader.take("B")
-                    planet = reader.string()
-                    flagship, target, target_stellar = reader.take("III")
-                    stats = reader.take("fffff")
-                    count = reader.take("H")
-                    objects = [reader.take("IBIfffff") for _ in range(count)]
-                    if reader.offset != len(body):
-                        raise ValueError("snapshot length mismatch")
-                    undeclared += sum(1 for o in objects if o[2] and o[2] not in sprites)
-                    shields, hull, energy, heat, fuel = stats
-                    # Heat can pass 1 when overheated; the others are fractions.
-                    if flags & 2 and not (all(0 <= v <= 1 for v in (shields, hull, energy, fuel)) and heat >= 0):
-                        bad_fractions += 1
-                    ids = [o[0] for o in objects]
-                    if 0 in ids or len(ids) != len(set(ids)):
-                        bad_ids += 1
-                    snapshots.append((tick, flags, planet, flagship, objects, stats))
-        except EOFError:
-            pass
-        status = server.wait()
+		sock.sendall(frame(PING, struct.pack("<I", 424242)))
+		sprites, systems, snapshots, pong = {}, [], [], None
+		undeclared, bad_fractions, bad_ids = 0, 0, 0
+		try:
+			while True:
+				kind, body = read_frame(sock)
+				reader = Body(body)
+				if kind == SPRITE:
+					sprite = reader.take("I")
+					sprites[sprite] = reader.string()
+				elif kind == SYSTEM:
+					systems.append(reader.string())
+				elif kind == PONG:
+					pong = reader.take("I")
+				elif kind == SNAPSHOT:
+					tick, flags = reader.take("Q"), reader.take("B")
+					planet = reader.string()
+					flagship, target, target_stellar = reader.take("III")
+					stats = reader.take("fffff")
+					count = reader.take("H")
+					objects = [reader.take("IBIfffff") for _ in range(count)]
+					if reader.offset != len(body):
+						raise ValueError("snapshot length mismatch")
+					undeclared += sum(1 for o in objects if o[2] and o[2] not in sprites)
+					shields, hull, energy, heat, fuel = stats
+					# Heat can pass 1 when overheated; the others are fractions.
+					if flags & 2 and not (all(0 <= v <= 1 for v in (shields, hull, energy, fuel)) and heat >= 0):
+						bad_fractions += 1
+					ids = [o[0] for o in objects]
+					if 0 in ids or len(ids) != len(set(ids)):
+						bad_ids += 1
+					snapshots.append((tick, flags, planet, flagship, objects, stats))
+		except EOFError:
+			pass
+		status = server.wait()
 
-        ticks = [s[0] for s in snapshots]
-        result(pong == 424242, "PING gets a PONG with the same nonce")
-        result(systems[:1] == ["Sol"], f"SYSTEM names the starting system: {systems[:1]}")
-        result(len(ticks) > 100 and all(b - a == 2 for a, b in zip(ticks, ticks[1:])),
-            f"{len(ticks)} snapshots, one every 2 ticks (interval 2), ticks {ticks[:1]}..{ticks[-1:]}")
-        landed = [s for s in snapshots if s[1] & 1]
-        result(landed and landed[0][2] == "Earth" and not landed[0][4], "landed snapshots name Earth and list no objects")
-        in_flight = [s for s in snapshots if not s[1] & 1]
-        flying = [s for s in in_flight if s[3] and any(o[0] == s[3] and o[1] == 1 for o in s[4])]
-        kinds = set()
-        fastest = 0
-        for s in flying:
-            mine = [o for o in s[4] if o[0] == s[3]][0]
-            fastest = max(fastest, (mine[5] ** 2 + mine[6] ** 2) ** 0.5)
-            kinds.update(o[1] for o in s[4])
-        flagship_ids = {s[3] for s in flying}
-        result(in_flight and len(flying) == len(in_flight) and len(flagship_ids) == 1 and fastest > 2,
-            f"all {len(in_flight)} flying snapshots list the flagship (one stable id), top speed {fastest:.2f}")
-        result({1, 2, 3, 4} <= kinds, f"object kinds seen in flight: {sorted(kinds)} (ship, stellar, minable, asteroid)")
-        result(bad_ids == 0, "object ids in every snapshot are nonzero and unique")
-        result(undeclared == 0 and sprites, f"every sprite id was declared first ({len(sprites)} sprites)")
-        result(bad_fractions == 0, "flagship shields, hull, energy, heat, and fuel are fractions")
-        result(status == 0, f"server mode exits 0 when the script ends (exit {status})")
-    finally:
-        server.close()
+		ticks = [s[0] for s in snapshots]
+		result(pong == 424242, "PING gets a PONG with the same nonce")
+		result(systems[:1] == ["Sol"], f"SYSTEM names the starting system: {systems[:1]}")
+		result(len(ticks) > 100 and all(b - a == 2 for a, b in zip(ticks, ticks[1:])),
+			f"{len(ticks)} snapshots, one every 2 ticks (interval 2), ticks {ticks[:1]}..{ticks[-1:]}")
+		landed = [s for s in snapshots if s[1] & 1]
+		result(landed and landed[0][2] == "Earth" and not landed[0][4], "landed snapshots name Earth and list no objects")
+		in_flight = [s for s in snapshots if not s[1] & 1]
+		flying = [s for s in in_flight if s[3] and any(o[0] == s[3] and o[1] == 1 for o in s[4])]
+		kinds = set()
+		fastest = 0
+		for s in flying:
+			mine = [o for o in s[4] if o[0] == s[3]][0]
+			fastest = max(fastest, (mine[5] ** 2 + mine[6] ** 2) ** 0.5)
+			kinds.update(o[1] for o in s[4])
+		flagship_ids = {s[3] for s in flying}
+		result(in_flight and len(flying) == len(in_flight) and len(flagship_ids) == 1 and fastest > 2,
+			f"all {len(in_flight)} flying snapshots list the flagship (one stable id), top speed {fastest:.2f}")
+		result({1, 2, 3, 4} <= kinds, f"object kinds seen in flight: {sorted(kinds)} (ship, stellar, minable, asteroid)")
+		result(bad_ids == 0, "object ids in every snapshot are nonzero and unique")
+		result(undeclared == 0 and sprites, f"every sprite id was declared first ({len(sprites)} sprites)")
+		result(bad_fractions == 0, "flagship shields, hull, energy, heat, and fuel are fractions")
+		result(status == 0, f"server mode exits 0 when the script ends (exit {status})")
+	finally:
+		server.close()
 
 
 def scenario_disconnect():
-    token = secrets.token_hex(16)
-    server = Server(token)
-    try:
-        sock = server.connect()
-        handshake(sock, token)
-        read_frame(sock)
-        time.sleep(1)
-        sock.close()
-        status = server.wait()
-        output = server.output()
-        result(status == 0 and "the controller disconnected" in output,
-            f"a controller disconnect stops server mode with exit 0 (exit {status})")
-    finally:
-        server.close()
+	token = secrets.token_hex(16)
+	server = Server(token)
+	try:
+		sock = server.connect()
+		handshake(sock, token)
+		read_frame(sock)
+		time.sleep(1)
+		sock.close()
+		status = server.wait()
+		output = server.output()
+		result(status == 0 and "the controller disconnected" in output,
+			f"a controller disconnect stops server mode with exit 0 (exit {status})")
+	finally:
+		server.close()
 
 
 def scenario_timeout():
-    server = Server(secrets.token_hex(16), ["--server-connect-timeout", "2"])
-    try:
-        status = server.wait(120)
-        result(status == 2 and "no controller connected within 2 s" in server.output(),
-            f"no controller within the connect timeout exits 2 (exit {status})")
-    finally:
-        server.close()
+	server = Server(secrets.token_hex(16), ["--server-connect-timeout", "2"])
+	try:
+		status = server.wait(120)
+		result(status == 2 and "no controller connected within 2 s" in server.output(),
+			f"no controller within the connect timeout exits 2 (exit {status})")
+	finally:
+		server.close()
 
 
 def command(held=0, aim=None):
-    flags, x, y = (1, aim[0], aim[1]) if aim else (0, 0.0, 0.0)
-    return frame(COMMAND, struct.pack("<QBff", held, flags, x, y))
+	flags, x, y = (1, aim[0], aim[1]) if aim else (0, 0.0, 0.0)
+	return frame(COMMAND, struct.pack("<QBff", held, flags, x, y))
 
 
 class Snapshot:
-    def __init__(self, body):
-        reader = Body(body)
-        self.tick, self.flags = reader.take("Q"), reader.take("B")
-        self.planet = reader.string()
-        self.flagship, self.target, self.target_stellar = reader.take("III")
-        self.stats = reader.take("fffff")
-        self.objects = [reader.take("IBIfffff") for _ in range(reader.take("H"))]
-        self.landed = bool(self.flags & 1)
+	def __init__(self, body):
+		reader = Body(body)
+		self.tick, self.flags = reader.take("Q"), reader.take("B")
+		self.planet = reader.string()
+		self.flagship, self.target, self.target_stellar = reader.take("III")
+		self.stats = reader.take("fffff")
+		self.objects = [reader.take("IBIfffff") for _ in range(reader.take("H"))]
+		self.landed = bool(self.flags & 1)
 
-    def ship(self):
-        mine = [o for o in self.objects if o[0] == self.flagship]
-        return mine[0] if mine else None
+	def ship(self):
+		mine = [o for o in self.objects if o[0] == self.flagship]
+		return mine[0] if mine else None
 
-    def speed(self):
-        ship = self.ship()
-        return (ship[5] ** 2 + ship[6] ** 2) ** 0.5 if ship else 0.0
+	def speed(self):
+		ship = self.ship()
+		return (ship[5] ** 2 + ship[6] ** 2) ** 0.5 if ship else 0.0
 
 
 class Pilot:
-    """Drives one server-mode session: each step sends held keys every snapshot
-    until its check passes or its time runs out."""
+	"""Drives one server-mode session: each step sends held keys every snapshot
+	until its check passes or its time runs out."""
 
-    def __init__(self, name, save="Command Pilot.txt"):
-        self.name = name
-        self.token = secrets.token_hex(16)
-        self.server = Server(self.token, save=save)
-        self.sock = self.server.connect()
-        self.sprites, self.systems, self.last = {}, [], None
-        if not self.sock:
-            raise RuntimeError("couldn't connect\n" + self.server.output())
-        self.sock.settimeout(30)
-        handshake(self.sock, self.token, interval=1)
-        kind, _ = read_frame(self.sock)
-        if kind != READY:
-            raise RuntimeError(f"no READY (type {kind})")
+	def __init__(self, name, save="Command Pilot.txt"):
+		self.name = name
+		self.token = secrets.token_hex(16)
+		self.server = Server(self.token, save=save)
+		self.sock = self.server.connect()
+		self.sprites, self.systems, self.last = {}, [], None
+		if not self.sock:
+			raise RuntimeError("couldn't connect\n" + self.server.output())
+		self.sock.settimeout(30)
+		handshake(self.sock, self.token, interval=1)
+		kind, _ = read_frame(self.sock)
+		if kind != READY:
+			raise RuntimeError(f"no READY (type {kind})")
 
-    def next(self):
-        while True:
-            kind, body = read_frame(self.sock)
-            if kind == SPRITE:
-                reader = Body(body)
-                sprite = reader.take("I")
-                self.sprites[sprite] = reader.string()
-            elif kind == SYSTEM:
-                self.systems.append(Body(body).string())
-            elif kind == SNAPSHOT:
-                self.last = Snapshot(body)
-                return self.last
+	def next(self):
+		while True:
+			kind, body = read_frame(self.sock)
+			if kind == SPRITE:
+				reader = Body(body)
+				sprite = reader.take("I")
+				self.sprites[sprite] = reader.string()
+			elif kind == SYSTEM:
+				self.systems.append(Body(body).string())
+			elif kind == SNAPSHOT:
+				self.last = Snapshot(body)
+				return self.last
 
-    def hold(self, seconds, held=0, aim=None, until=None, send=True):
-        """Hold keys (resent every snapshot) for up to `seconds`. Returns the
-        snapshot where `until` passed, or None when time ran out."""
-        deadline = time.time() + seconds
-        while time.time() < deadline:
-            if send:
-                self.sock.sendall(command(held, aim(self.last) if callable(aim) else aim))
-            snapshot = self.next()
-            if until and until(snapshot):
-                return snapshot
-        return None
+	def hold(self, seconds, held=0, aim=None, until=None, send=True):
+		"""Hold keys (resent every snapshot) for up to `seconds`. Returns the
+		snapshot where `until` passed, or None when time ran out."""
+		deadline = time.time() + seconds
+		while time.time() < deadline:
+			if send:
+				self.sock.sendall(command(held, aim(self.last) if callable(aim) else aim))
+			snapshot = self.next()
+			if until and until(snapshot):
+				return snapshot
+		return None
 
-    def press(self, held):
-        """Press and release: held for a few ticks, then nothing for a few."""
-        self.hold(0.1, held)
-        self.hold(0.1, 0)
-        return self.last
+	def press(self, held):
+		"""Press and release: held for a few ticks, then nothing for a few."""
+		self.hold(0.1, held)
+		self.hold(0.1, 0)
+		return self.last
 
-    def take_off(self):
-        # Pressed at once, before the planet screen has opened: the press waits for it.
-        return self.hold(20, BIT["TAKE_OFF"], until=lambda s: not s.landed and s.ship()) is not None
+	def take_off(self):
+		# Pressed at once, before the planet screen has opened: the press waits for it.
+		return self.hold(20, BIT["TAKE_OFF"], until=lambda s: not s.landed and s.ship()) is not None
 
-    def close(self):
-        try:
-            self.sock.close()
-        except OSError:
-            pass
-        status = self.server.wait()
-        output = self.server.output()
-        self.server.close()
-        return status, output
+	def close(self):
+		try:
+			self.sock.close()
+		except OSError:
+			pass
+		status = self.server.wait()
+		output = self.server.output()
+		self.server.close()
+		return status, output
 
 
 def angle_gap(a, b):
-    return abs((a - b + 180) % 360 - 180)
+	return abs((a - b + 180) % 360 - 180)
 
 
 def scenario_flight_commands():
-    try:
-        pilot = Pilot("flight")
-    except (RuntimeError, OSError, EOFError) as error:
-        result(False, f"flight commands: {error}")
-        return
-    try:
-        start = pilot.hold(5, 0, until=lambda s: True)
-        result(start.landed and start.planet == "Earth", "the command pilot starts landed on Earth")
-        result(pilot.take_off(), "TAKE_OFF leaves the planet")
-        flagship = pilot.last.flagship
+	try:
+		pilot = Pilot("flight")
+	except (RuntimeError, OSError, EOFError) as error:
+		result(False, f"flight commands: {error}")
+		return
+	try:
+		start = pilot.hold(5, 0, until=lambda s: True)
+		result(start.landed and start.planet == "Earth", "the command pilot starts landed on Earth")
+		result(pilot.take_off(), "TAKE_OFF leaves the planet")
+		flagship = pilot.last.flagship
 
-        pilot.hold(1.5, 0)
-        before = pilot.last.speed()
-        pilot.hold(1.5, BIT["FORWARD"])
-        thrusting = pilot.last.speed()
-        result(thrusting > before + 1, f"held FORWARD accelerates the flagship ({before:.2f} to {thrusting:.2f})")
+		pilot.hold(1.5, 0)
+		before = pilot.last.speed()
+		pilot.hold(1.5, BIT["FORWARD"])
+		thrusting = pilot.last.speed()
+		result(thrusting > before + 1, f"held FORWARD accelerates the flagship ({before:.2f} to {thrusting:.2f})")
 
-        # Stop sending: after the 250 ms staleness limit the keys count as released.
-        pilot.hold(0.4, send=False)
-        released = pilot.last.speed()
-        pilot.hold(1.5, send=False)
-        later = pilot.last.speed()
-        result(later <= released + 0.05, f"silent controller: thrust stops after 250 ms ({released:.2f} then {later:.2f})")
+		# Stop sending: after the 250 ms staleness limit the keys count as released.
+		pilot.hold(0.4, send=False)
+		released = pilot.last.speed()
+		pilot.hold(1.5, send=False)
+		later = pilot.last.speed()
+		result(later <= released + 0.05, f"silent controller: thrust stops after 250 ms ({released:.2f} then {later:.2f})")
 
-        # STOP is shift+BACK, translated by the engine's own key handling.
-        stopped = pilot.hold(20, BIT["SHIFT"] | BIT["BACK"], until=lambda s: s.speed() < 0.2)
-        result(stopped is not None, f"held SHIFT+BACK stops the flagship (speed {pilot.last.speed():.2f})")
+		# STOP is shift+BACK, translated by the engine's own key handling.
+		stopped = pilot.hold(20, BIT["SHIFT"] | BIT["BACK"], until=lambda s: s.speed() < 0.2)
+		result(stopped is not None, f"held SHIFT+BACK stops the flagship (speed {pilot.last.speed():.2f})")
 
-        # Mouse turning with no aim point steers nowhere. The stop autopilot
-        # keeps correcting for a moment after the speed check, so let the ship
-        # settle and require it to hold still with no keys first.
-        pilot.hold(2, 0)
-        facing = pilot.last.ship()[7]
-        pilot.hold(0.5, 0)
-        settled = angle_gap(pilot.last.ship()[7], facing)
-        facing = pilot.last.ship()[7]
-        pilot.hold(1, BIT["MOUSE_TURNING_HOLD"])
-        drift = angle_gap(pilot.last.ship()[7], facing)
-        result(settled < 0.1 and drift < 0.1,
-            f"MOUSE_TURNING_HOLD with no aim point doesn't turn (moved {drift:.2f} degrees; {settled:.2f} with no keys)")
+		# Mouse turning with no aim point steers nowhere. The stop autopilot
+		# keeps correcting for a moment after the speed check, so let the ship
+		# settle and require it to hold still with no keys first.
+		pilot.hold(2, 0)
+		facing = pilot.last.ship()[7]
+		pilot.hold(0.5, 0)
+		settled = angle_gap(pilot.last.ship()[7], facing)
+		facing = pilot.last.ship()[7]
+		pilot.hold(1, BIT["MOUSE_TURNING_HOLD"])
+		drift = angle_gap(pilot.last.ship()[7], facing)
+		result(settled < 0.1 and drift < 0.1,
+			f"MOUSE_TURNING_HOLD with no aim point doesn't turn (moved {drift:.2f} degrees; {settled:.2f} with no keys)")
 
-        # Mouse turning: face a world point to the east of the flagship.
-        east = lambda s: (s.ship()[3] + 2000.0, s.ship()[4])
-        turned = pilot.hold(5, BIT["MOUSE_TURNING_HOLD"], aim=east, until=lambda s: angle_gap(s.ship()[7], 90) < 3)
-        result(turned is not None, f"MOUSE_TURNING_HOLD turns toward the aim point (facing {pilot.last.ship()[7]:.1f})")
+		# Mouse turning: face a world point to the east of the flagship.
+		east = lambda s: (s.ship()[3] + 2000.0, s.ship()[4])
+		turned = pilot.hold(5, BIT["MOUSE_TURNING_HOLD"], aim=east, until=lambda s: angle_gap(s.ship()[7], 90) < 3)
+		result(turned is not None, f"MOUSE_TURNING_HOLD turns toward the aim point (facing {pilot.last.ship()[7]:.1f})")
 
-        # Fire the gun: projectiles appear, each keeping its id while it flies.
-        tracks = {}
-        def collect(s):
-            for o in s.objects:
-                if o[1] == 5:
-                    tracks.setdefault(o[0], []).append((s.tick, o[3], o[4]))
-            return False
-        pilot.hold(1.0, BIT["PRIMARY"], until=collect)
-        pilot.hold(0.5, 0, until=collect)
-        moving = [t for t in tracks.values() if len(t) > 3 and t[-1][1:] != t[0][1:]]
-        result(len(moving) >= 2, f"held PRIMARY fires: {len(tracks)} projectiles, {len(moving)} tracked across snapshots")
+		# Fire the gun: projectiles appear, each keeping its id while it flies.
+		tracks = {}
+		def collect(s):
+			for o in s.objects:
+				if o[1] == 5:
+					tracks.setdefault(o[0], []).append((s.tick, o[3], o[4]))
+			return False
+		pilot.hold(1.0, BIT["PRIMARY"], until=collect)
+		pilot.hold(0.5, 0, until=collect)
+		moving = [t for t in tracks.values() if len(t) > 3 and t[-1][1:] != t[0][1:]]
+		result(len(moving) >= 2, f"held PRIMARY fires: {len(tracks)} projectiles, {len(moving)} tracked across snapshots")
 
-        # Target cycling through escorts (shift+TARGET), then back to none.
-        first = pilot.press(BIT["SHIFT"] | BIT["TARGET"])
-        first = pilot.hold(0.2, 0, until=lambda s: True)
-        escort = first.target
-        result(escort and escort != flagship and any(o[0] == escort and o[1] == 1 for o in first.objects),
-            f"SHIFT+TARGET selects the escort (target {escort})")
-        pilot.press(BIT["SHIFT"] | BIT["TARGET"])
-        after = pilot.hold(0.2, 0, until=lambda s: True)
-        result(after.target == 0, f"a second SHIFT+TARGET cycles past the only escort (target {after.target})")
+		# Target cycling through escorts (shift+TARGET), then back to none.
+		first = pilot.press(BIT["SHIFT"] | BIT["TARGET"])
+		first = pilot.hold(0.2, 0, until=lambda s: True)
+		escort = first.target
+		result(escort and escort != flagship and any(o[0] == escort and o[1] == 1 for o in first.objects),
+			f"SHIFT+TARGET selects the escort (target {escort})")
+		pilot.press(BIT["SHIFT"] | BIT["TARGET"])
+		after = pilot.hold(0.2, 0, until=lambda s: True)
+		result(after.target == 0, f"a second SHIFT+TARGET cycles past the only escort (target {after.target})")
 
-        # LAND picks a planet; pressing it again soon after cycles to another.
-        pilot.press(BIT["LAND"])
-        one = pilot.hold(0.3, 0, until=lambda s: s.target_stellar)
-        pilot.press(BIT["LAND"])
-        two = pilot.hold(0.3, 0, until=lambda s: s.target_stellar and s.target_stellar != one.target_stellar) if one else None
-        result(one is not None and two is not None,
-            f"LAND targets a planet and a second press cycles it ({one and one.target_stellar} to {two and two.target_stellar})")
-        # TAKE_OFF held through the approach is a press made in flight: it must
-        # not take off again once landed.
-        landed = pilot.hold(90, BIT["TAKE_OFF"], until=lambda s: s.landed)
-        result(landed is not None and landed.planet, f"the autopilot lands ({landed and landed.planet})")
-        stayed = pilot.hold(2, BIT["TAKE_OFF"], until=lambda s: not s.landed)
-        result(landed is not None and stayed is None, "TAKE_OFF held through a landing doesn't take off again")
-    except (OSError, EOFError, TypeError, IndexError) as error:
-        result(False, f"flight commands stopped: {error!r}\n" + pilot.server.output()[-2000:])
-    finally:
-        status, output = pilot.close()
-        result(status == 0, f"flight commands: server mode exits 0 on disconnect (exit {status})")
+		# LAND picks a planet; pressing it again soon after cycles to another.
+		pilot.press(BIT["LAND"])
+		one = pilot.hold(0.3, 0, until=lambda s: s.target_stellar)
+		pilot.press(BIT["LAND"])
+		two = pilot.hold(0.3, 0, until=lambda s: s.target_stellar and s.target_stellar != one.target_stellar) if one else None
+		result(one is not None and two is not None,
+			f"LAND targets a planet and a second press cycles it ({one and one.target_stellar} to {two and two.target_stellar})")
+		# TAKE_OFF held through the approach is a press made in flight: it must
+		# not take off again once landed.
+		landed = pilot.hold(90, BIT["TAKE_OFF"], until=lambda s: s.landed)
+		result(landed is not None and landed.planet, f"the autopilot lands ({landed and landed.planet})")
+		stayed = pilot.hold(2, BIT["TAKE_OFF"], until=lambda s: not s.landed)
+		result(landed is not None and stayed is None, "TAKE_OFF held through a landing doesn't take off again")
+	except (OSError, EOFError, TypeError, IndexError) as error:
+		result(False, f"flight commands stopped: {error!r}\n" + pilot.server.output()[-2000:])
+	finally:
+		status, output = pilot.close()
+		result(status == 0, f"flight commands: server mode exits 0 on disconnect (exit {status})")
 
 
 JUMP_TIMES = []
 
 
 def scenario_jump(fleet, shifted=False):
-    name = ("fleet jump (SHIFT+JUMP)" if shifted else "fleet jump") if fleet else "jump"
-    try:
-        pilot = Pilot(name)
-    except (RuntimeError, OSError, EOFError) as error:
-        result(False, f"{name}: {error}")
-        return
-    try:
-        result(pilot.take_off(), f"{name}: TAKE_OFF leaves the planet")
-        pilot.hold(1, 0)
-        key = (BIT["SHIFT"] | BIT["JUMP"] if shifted else BIT["FLEET_JUMP"]) if fleet else BIT["JUMP"]
-        if fleet and shifted:
-            # The engine turns SHIFT+JUMP into a fleet jump; like a held JUMP, it
-            # waits while held and jumps on release.
-            pilot.hold(0.5, key)
-            arrived = pilot.hold(90, 0, until=lambda s: pilot.systems[-1:] == ["Alpha Centauri"])
-        elif fleet:
-            # Fleet jump is a press: the flagship waits for its escorts, then jumps.
-            pressed = time.time()
-            pilot.press(key)
-            arrived = pilot.hold(90, 0, until=lambda s: pilot.systems[-1:] == ["Alpha Centauri"])
-            if arrived:
-                # The control for the held-JUMP check: how long a jump that
-                # doesn't wait takes from a standing start after take-off.
-                JUMP_TIMES.append(time.time() - pressed)
-        else:
-            # A held JUMP waits (the engine sends WAIT); releasing it jumps. The
-            # key is held longer than the fleet jump's press-to-arrival time, so a
-            # jump that ignored the hold would have left Sol.
-            held_for = max(JUMP_TIMES + [10.0]) + 2
-            early = pilot.hold(held_for, key, until=lambda s: pilot.systems[-1:] != ["Sol"])
-            released = time.time()
-            arrived = pilot.hold(90, 0, until=lambda s: pilot.systems[-1:] == ["Alpha Centauri"])
-            took = time.time() - released
-            control = f"{JUMP_TIMES[0]:.1f} s" if JUMP_TIMES else "unmeasured (the fleet jump failed)"
-            result(early is None and arrived is not None and bool(JUMP_TIMES),
-                f"held JUMP waits while the key is held ({held_for:.1f} s held; a pressed jump took {control};"
-                f" arrival {took:.1f} s after release)")
-        result(arrived is not None, f"{name} reaches Alpha Centauri along the travel plan (systems {pilot.systems})")
-        if arrived and fleet:
-            barge = pilot.sprites.get(arrived.ship()[2]) if arrived.ship() else None
-            companion = pilot.hold(10, 0, until=lambda s: s.ship() and any(
-                o[0] != s.flagship and o[1] == 1 and pilot.sprites.get(o[2]) == barge
-                and ((o[3] - s.ship()[3]) ** 2 + (o[4] - s.ship()[4]) ** 2) ** 0.5 < 3000 for o in s.objects))
-            result(companion is not None, "the escort arrives with the flagship")
-    except (OSError, EOFError, TypeError, IndexError) as error:
-        result(False, f"{name} stopped: {error!r}\n" + pilot.server.output()[-2000:])
-    finally:
-        status, output = pilot.close()
-        result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
+	name = ("fleet jump (SHIFT+JUMP)" if shifted else "fleet jump") if fleet else "jump"
+	try:
+		pilot = Pilot(name)
+	except (RuntimeError, OSError, EOFError) as error:
+		result(False, f"{name}: {error}")
+		return
+	try:
+		result(pilot.take_off(), f"{name}: TAKE_OFF leaves the planet")
+		pilot.hold(1, 0)
+		key = (BIT["SHIFT"] | BIT["JUMP"] if shifted else BIT["FLEET_JUMP"]) if fleet else BIT["JUMP"]
+		if fleet and shifted:
+			# The engine turns SHIFT+JUMP into a fleet jump; like a held JUMP, it
+			# waits while held and jumps on release.
+			pilot.hold(0.5, key)
+			arrived = pilot.hold(90, 0, until=lambda s: pilot.systems[-1:] == ["Alpha Centauri"])
+		elif fleet:
+			# Fleet jump is a press: the flagship waits for its escorts, then jumps.
+			pressed = time.time()
+			pilot.press(key)
+			arrived = pilot.hold(90, 0, until=lambda s: pilot.systems[-1:] == ["Alpha Centauri"])
+			if arrived:
+				# The control for the held-JUMP check: how long a jump that
+				# doesn't wait takes from a standing start after take-off.
+				JUMP_TIMES.append(time.time() - pressed)
+		else:
+			# A held JUMP waits (the engine sends WAIT); releasing it jumps. The
+			# key is held longer than the fleet jump's press-to-arrival time, so a
+			# jump that ignored the hold would have left Sol.
+			held_for = max(JUMP_TIMES + [10.0]) + 2
+			early = pilot.hold(held_for, key, until=lambda s: pilot.systems[-1:] != ["Sol"])
+			released = time.time()
+			arrived = pilot.hold(90, 0, until=lambda s: pilot.systems[-1:] == ["Alpha Centauri"])
+			took = time.time() - released
+			control = f"{JUMP_TIMES[0]:.1f} s" if JUMP_TIMES else "unmeasured (the fleet jump failed)"
+			result(early is None and arrived is not None and bool(JUMP_TIMES),
+				f"held JUMP waits while the key is held ({held_for:.1f} s held; a pressed jump took {control};"
+				f" arrival {took:.1f} s after release)")
+		result(arrived is not None, f"{name} reaches Alpha Centauri along the travel plan (systems {pilot.systems})")
+		if arrived and fleet:
+			barge = pilot.sprites.get(arrived.ship()[2]) if arrived.ship() else None
+			companion = pilot.hold(10, 0, until=lambda s: s.ship() and any(
+				o[0] != s.flagship and o[1] == 1 and pilot.sprites.get(o[2]) == barge
+				and ((o[3] - s.ship()[3]) ** 2 + (o[4] - s.ship()[4]) ** 2) ** 0.5 < 3000 for o in s.objects))
+			result(companion is not None, "the escort arrives with the flagship")
+	except (OSError, EOFError, TypeError, IndexError) as error:
+		result(False, f"{name} stopped: {error!r}\n" + pilot.server.output()[-2000:])
+	finally:
+		status, output = pilot.close()
+		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
 
 
 def scenario_no_token():
-    server = Server("", env_token=False)
-    try:
-        status = server.wait(60)
-        result(status == 1 and "needs ES_SERVER_TOKEN" in server.output(),
-            f"--server-port without ES_SERVER_TOKEN exits 1 (exit {status})")
-    finally:
-        server.close()
+	server = Server("", env_token=False)
+	try:
+		status = server.wait(60)
+		result(status == 1 and "needs ES_SERVER_TOKEN" in server.output(),
+			f"--server-port without ES_SERVER_TOKEN exits 1 (exit {status})")
+	finally:
+		server.close()
 
 
 scenario_stream()
 scenario_disconnect()
 refused("a wrong token is refused",
-    lambda sock, token: handshake(sock, "x" * 32), "wrong token")
+	lambda sock, token: handshake(sock, "x" * 32), "wrong token")
 refused("a wrong protocol version is refused",
-    lambda sock, token: handshake(sock, token, version=VERSION + 1), "protocol version")
+	lambda sock, token: handshake(sock, token, version=VERSION + 1), "protocol version")
 refused("a message before AUTH is refused",
-    lambda sock, token: (read_frame(sock), sock.sendall(frame(PING, struct.pack("<I", 1)))), "before AUTH")
+	lambda sock, token: (read_frame(sock), sock.sendall(frame(PING, struct.pack("<I", 1)))), "before AUTH")
 refused("an oversized frame is refused",
-    lambda sock, token: (read_frame(sock), sock.sendall(struct.pack("<I", 100000))), "bad frame length")
+	lambda sock, token: (read_frame(sock), sock.sendall(struct.pack("<I", 100000))), "bad frame length")
 refused("a malformed frame just before the controller closes is refused",
-    lambda sock, token: (read_frame(sock), sock.sendall(frame(AUTH, b"\x01")), sock.shutdown(socket.SHUT_WR)),
-    "malformed AUTH")
+	lambda sock, token: (read_frame(sock), sock.sendall(frame(AUTH, b"\x01")), sock.shutdown(socket.SHUT_WR)),
+	"malformed AUTH")
 refused("a connection closed in the middle of a frame is refused",
-    lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(b"\x09\x00\x00"),
-        sock.shutdown(socket.SHUT_WR)), "in the middle of a message")
+	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(b"\x09\x00\x00"),
+		sock.shutdown(socket.SHUT_WR)), "in the middle of a message")
 refused("a malformed AUTH is refused",
-    lambda sock, token: (read_frame(sock), sock.sendall(frame(AUTH, b"\x01"))), "malformed AUTH")
+	lambda sock, token: (read_frame(sock), sock.sendall(frame(AUTH, b"\x01"))), "malformed AUTH")
 refused("an unknown message type is refused after AUTH",
-    lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(frame(0x55))), "unexpected message")
+	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(frame(0x55))), "unexpected message")
 refused("a COMMAND holding a reserved key bit is refused",
-    lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(1 << 40))), "reserved key bits")
+	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(1 << 40))), "reserved key bits")
 refused("a COMMAND holding AMMO is refused in version 1",
-    lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["AMMO"]))),
-    "reserved key bits")
+	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["AMMO"]))),
+	"reserved key bits")
 refused("a COMMAND holding SCAN is refused in version 1",
-    lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["SCAN"]))),
-    "reserved key bits")
+	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["SCAN"]))),
+	"reserved key bits")
 refused("a COMMAND holding HAIL is refused in version 1",
-    lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["HAIL"]))),
-    "reserved key bits")
+	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["HAIL"]))),
+	"reserved key bits")
 refused("a COMMAND with a non-finite aim point is refused",
-    lambda sock, token: (handshake(sock, token), read_frame(sock),
-        sock.sendall(command(0, (float("nan"), 0.0)))), "aim point")
+	lambda sock, token: (handshake(sock, token), read_frame(sock),
+		sock.sendall(command(0, (float("nan"), 0.0)))), "aim point")
 refused("a malformed COMMAND is refused",
-    lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(frame(COMMAND, b"\x01"))),
-    "malformed COMMAND")
+	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(frame(COMMAND, b"\x01"))),
+	"malformed COMMAND")
 scenario_flight_commands()
 scenario_jump(True)
 scenario_jump(False)

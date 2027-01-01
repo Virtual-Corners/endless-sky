@@ -16,11 +16,11 @@ pass() { echo "PASS: $*"; }
 
 # Each test gets a fresh copy of the config, since the game writes into it.
 new_config() {
-	local dir
-	dir=$(mktemp -d)
-	cp -r "${HERE}/config/." "${dir}/"
-	echo "${dir}/saves/Server Pilot.txt" > "${dir}/recent.txt"
-	echo "${dir}"
+  local dir
+  dir=$(mktemp -d)
+  cp -r "${HERE}/config/." "${dir}/"
+  echo "${dir}/saves/Server Pilot.txt" > "${dir}/recent.txt"
+  echo "${dir}"
 }
 
 # No display is available to server mode: any attempt to open a window or an
@@ -30,7 +30,7 @@ export SDL_VIDEODRIVER=none-available
 
 # Every run is bounded so a hang fails instead of stalling CI.
 run_raw() {
-	timeout --kill-after=5s 300s "${EXECUTABLE}" --server --resources "${RESOURCES}" "$@"
+  timeout --kill-after=5s 300s "${EXECUTABLE}" --server --resources "${RESOURCES}" "$@"
 }
 
 # The sprite manifest for this build, written once from the images.
@@ -40,31 +40,31 @@ CONFIG=$(new_config)
 OUTPUT=$(run_raw --server-write-manifest "${MANIFEST}" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 rm -rf "${CONFIG}"
 if [ "${STATUS}" -ne 0 ] || [ ! -s "${MANIFEST}" ]; then
-	echo "FAIL: could not write the sprite manifest (${STATUS}): ${OUTPUT}"
-	exit 1
+  echo "FAIL: could not write the sprite manifest (${STATUS}): ${OUTPUT}"
+  exit 1
 fi
 pass "wrote the sprite manifest ($(grep -c '^sprite' "${MANIFEST}") sprites, $(grep -c '^mask' "${MANIFEST}") mask frames, $(du -h "${MANIFEST}" | cut -f1))"
 
 run_server() {
-	run_raw --server-manifest "${MANIFEST}" "$@"
+  run_raw --server-manifest "${MANIFEST}" "$@"
 }
 
 # Test 1: 600 ticks at 60 ticks per second take about ten seconds and exit 0.
 CONFIG=$(new_config)
 if OUTPUT=$(run_server --server-ticks 600 --config "${CONFIG}" 2>&1); then
-	echo "${OUTPUT}" | grep -q "server: stopped after 600 ticks" \
-		&& pass "server mode ran 600 ticks and stopped" \
-		|| fail "server mode did not report 600 ticks: ${OUTPUT}"
-	# The ticks themselves (after loading) must take 10 seconds at 60 per second.
-	SIM_SECONDS=$(echo "${OUTPUT}" | sed -n 's/.*stopped after 600 ticks in \([0-9.]*\) s.*/\1/p')
-	[ -n "${SIM_SECONDS}" ] && (( $(echo "${SIM_SECONDS} >= 9.9 && ${SIM_SECONDS} <= 10.5" | bc) )) \
-		&& pass "600 ticks took ${SIM_SECONDS}s (fixed 60 ticks/second)" \
-		|| fail "600 ticks took ${SIM_SECONDS}s; expected about 10s"
-	echo "${OUTPUT}" | grep -qi "window\|opengl" \
-		&& fail "server mode mentioned a window or OpenGL: ${OUTPUT}" \
-		|| pass "no window or OpenGL messages"
+  echo "${OUTPUT}" | grep -q "server: stopped after 600 ticks" \
+    && pass "server mode ran 600 ticks and stopped" \
+    || fail "server mode did not report 600 ticks: ${OUTPUT}"
+  # The ticks themselves (after loading) must take 10 seconds at 60 per second.
+  SIM_SECONDS=$(echo "${OUTPUT}" | sed -n 's/.*stopped after 600 ticks in \([0-9.]*\) s.*/\1/p')
+  [ -n "${SIM_SECONDS}" ] && (( $(echo "${SIM_SECONDS} >= 9.9 && ${SIM_SECONDS} <= 10.5" | bc) )) \
+    && pass "600 ticks took ${SIM_SECONDS}s (fixed 60 ticks/second)" \
+    || fail "600 ticks took ${SIM_SECONDS}s; expected about 10s"
+  echo "${OUTPUT}" | grep -qi "window\|opengl" \
+    && fail "server mode mentioned a window or OpenGL: ${OUTPUT}" \
+    || pass "no window or OpenGL messages"
 else
-	fail "server mode exited with an error: ${OUTPUT}"
+  fail "server mode exited with an error: ${OUTPUT}"
 fi
 rm -rf "${CONFIG}"
 
@@ -73,35 +73,35 @@ CONFIG=$(new_config)
 rm "${CONFIG}/recent.txt"
 OUTPUT=$(run_server --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 [ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "no saved pilot found" \
-	&& pass "server mode refuses to start with no saved pilot" \
-	|| fail "expected exit 1 and a no-pilot error, got ${STATUS}: ${OUTPUT}"
+  && pass "server mode refuses to start with no saved pilot" \
+  || fail "expected exit 1 and a no-pilot error, got ${STATUS}: ${OUTPUT}"
 rm -rf "${CONFIG}"
 
 # Test 3: a malformed tick count is refused with exit 1, not a crash.
 CONFIG=$(new_config)
 OUTPUT=$(run_server --server-ticks -5 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 [ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "needs a positive whole number" \
-	&& pass "a malformed --server-ticks is refused" \
-	|| fail "expected exit 1 for --server-ticks -5, got ${STATUS}: ${OUTPUT}"
+  && pass "a malformed --server-ticks is refused" \
+  || fail "expected exit 1 for --server-ticks -5, got ${STATUS}: ${OUTPUT}"
 rm -rf "${CONFIG}"
 
 # Test 4: the simulation runs in flight: take off, thrust, and stop.
 CONFIG=$(new_config)
 OUTPUT=$(run_server --server-script "${HERE}/flight.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 [ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 7 passed, 0 failed" \
-	&& pass "took off, flew, and stopped under server mode" \
-	|| fail "flight script failed (${STATUS}): ${OUTPUT}"
+  && pass "took off, flew, and stopped under server mode" \
+  || fail "flight script failed (${STATUS}): ${OUTPUT}"
 echo "${OUTPUT}" | grep -q "no collision masks\|collision mask not found" \
-	&& fail "sprites were missing collision masks in flight" \
-	|| pass "every sprite in flight had its collision masks"
+  && fail "sprites were missing collision masks in flight" \
+  || pass "every sprite in flight had its collision masks"
 rm -rf "${CONFIG}"
 
 # Test 5: a script stopped before its last step fails instead of passing.
 CONFIG=$(new_config)
 OUTPUT=$(run_server --server-script "${HERE}/flight.txt" --server-ticks 100 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 [ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "stopped before the script finished" \
-	&& pass "a truncated script fails" \
-	|| fail "a truncated script didn't fail (${STATUS}): ${OUTPUT}"
+  && pass "a truncated script fails" \
+  || fail "a truncated script didn't fail (${STATUS}): ${OUTPUT}"
 rm -rf "${CONFIG}"
 
 # Test 6: the manifest matches the images exactly; sizes and masks match the
@@ -110,8 +110,8 @@ rm -rf "${CONFIG}"
 CONFIG=$(new_config)
 OUTPUT=$(run_raw --server-check-manifest "${MANIFEST}" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 [ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "^0 difference(s)" \
-	&& pass "manifest matches the images: $(echo "${OUTPUT}" | grep -oE '(Matched|Probed).*' | tr '\n' ' ')" \
-	|| fail "manifest check failed (${STATUS}): ${OUTPUT}"
+  && pass "manifest matches the images: $(echo "${OUTPUT}" | grep -oE '(Matched|Probed).*' | tr '\n' ' ')" \
+  || fail "manifest check failed (${STATUS}): ${OUTPUT}"
 rm -rf "${CONFIG}"
 
 # Test 7: a manifest from another build, or no manifest, is refused with a clear error.
@@ -119,8 +119,8 @@ sed '2s/.*/build\tsome-other-build/' "${MANIFEST}" > "${MANIFEST_DIR}/other.txt"
 CONFIG=$(new_config)
 OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/other.txt" --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 [ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "sprite manifest doesn't match this build" \
-	&& pass "a manifest from another build is refused" \
-	|| fail "expected a build mismatch refusal, got ${STATUS}: ${OUTPUT}"
+  && pass "a manifest from another build is refused" \
+  || fail "expected a build mismatch refusal, got ${STATUS}: ${OUTPUT}"
 OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/missing.txt" --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 [ "${STATUS}" -eq 1 ] && pass "a missing manifest is refused" || fail "a missing manifest was accepted: ${OUTPUT}"
 # A cut-off manifest, a corrupt one, and one for other data sources are refused.
@@ -129,10 +129,10 @@ sed '0,/^sprite\t/s/^\(sprite\t[^\t]*\t\)[0-9]*/\1-5/' "${MANIFEST}" > "${MANIFE
 sed 's/^source\tresources$/source\tresources\nsource\tsome-plugin/' "${MANIFEST}" > "${MANIFEST_DIR}/plugin.txt"
 awk 'BEGIN{skip=0} /^sprite\tship\//{if(!done){skip=1; done=1; print; next}} /^sprite\t/{skip=0} skip&&(/^mask$/||/^outline\t/){next} {print}' "${MANIFEST}" > "${MANIFEST_DIR}/stripped.txt"
 for BAD in cut:incomplete corrupt:"out of range" plugin:"other data sources" stripped:"masks don't match"; do
-	OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/${BAD%%:*}.txt" --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
-	[ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "${BAD#*:}" \
-		&& pass "a ${BAD%%:*} manifest is refused" \
-		|| fail "expected a ${BAD%%:*} manifest to be refused, got ${STATUS}: ${OUTPUT}"
+  OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/${BAD%%:*}.txt" --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+  [ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "${BAD#*:}" \
+    && pass "a ${BAD%%:*} manifest is refused" \
+    || fail "expected a ${BAD%%:*} manifest to be refused, got ${STATUS}: ${OUTPUT}"
 done
 rm -rf "${CONFIG}"
 
@@ -142,38 +142,38 @@ rm -rf "${CONFIG}"
 # engine's worker threads have their own unseeded generators, so both runs use
 # one worker thread.
 for MODE in manifest images; do
-	CONFIG=$(new_config)
-	if [ "${MODE}" = manifest ]; then
-		OUTPUT=$(run_server --rngseed 7 --tq-threads 1 --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
-	else
-		OUTPUT=$(run_raw --rngseed 7 --tq-threads 1 --server-load-images --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
-	fi
-	[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 3 passed, 0 failed" \
-		&& pass "landed on Earth with ${MODE}" \
-		|| fail "landing with ${MODE} failed (${STATUS}): ${OUTPUT}"
-	echo "${OUTPUT}" | grep -o "script: tick .* report .*" > "${MANIFEST_DIR}/path-${MODE}.txt"
-	rm -rf "${CONFIG}"
+  CONFIG=$(new_config)
+  if [ "${MODE}" = manifest ]; then
+    OUTPUT=$(run_server --rngseed 7 --tq-threads 1 --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+  else
+    OUTPUT=$(run_raw --rngseed 7 --tq-threads 1 --server-load-images --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+  fi
+  [ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 3 passed, 0 failed" \
+    && pass "landed on Earth with ${MODE}" \
+    || fail "landing with ${MODE} failed (${STATUS}): ${OUTPUT}"
+  echo "${OUTPUT}" | grep -o "script: tick .* report .*" > "${MANIFEST_DIR}/path-${MODE}.txt"
+  rm -rf "${CONFIG}"
 done
 [ -s "${MANIFEST_DIR}/path-manifest.txt" ] && diff "${MANIFEST_DIR}/path-manifest.txt" "${MANIFEST_DIR}/path-images.txt" > /dev/null \
-	&& pass "both modes flew the same path: $(tail -n 1 "${MANIFEST_DIR}/path-manifest.txt")" \
-	|| fail "the flight paths differ: $(diff "${MANIFEST_DIR}/path-manifest.txt" "${MANIFEST_DIR}/path-images.txt" | head -n 6)"
+  && pass "both modes flew the same path: $(tail -n 1 "${MANIFEST_DIR}/path-manifest.txt")" \
+  || fail "the flight paths differ: $(diff "${MANIFEST_DIR}/path-manifest.txt" "${MANIFEST_DIR}/path-images.txt" | head -n 6)"
 # Test 9: the socket protocol (docs/server-protocol.md), driven by a test
 # controller: handshake, state stream, refusals, and exit statuses.
 while IFS= read -r LINE; do
-	case "${LINE}" in
-		PASS:*) echo "${LINE}" ;;
-		FAIL:*) echo "${LINE}"; FAILED=1 ;;
-		*) echo "  ${LINE}" ;;
-	esac
+  case "${LINE}" in
+    PASS:*) echo "${LINE}" ;;
+    FAIL:*) echo "${LINE}"; FAILED=1 ;;
+    *) echo "  ${LINE}" ;;
+  esac
 done < <(timeout --kill-after=5s 600s python3 "${HERE}/protocol_client.py" "${EXECUTABLE}" "${RESOURCES}" \
-	"${MANIFEST}" "${HERE}/config" "${HERE}/flight.txt" 2>&1 || echo "FAIL: the protocol tests exited with an error")
+  "${MANIFEST}" "${HERE}/config" "${HERE}/flight.txt" 2>&1 || echo "FAIL: the protocol tests exited with an error")
 
 # Test 10: a release build contains no protocol debug printer. Builds configured
 # with -DES_SERVER_PROTOCOL_DEBUG=ON are development builds and skip this check.
 if [ -z "${ES_SERVER_PROTOCOL_DEBUG_BUILD:-}" ]; then
-	grep -a -q -e "--server-debug-protocol" -e "<redacted>" "${EXECUTABLE}" \
-		&& fail "the release binary contains the protocol debug printer" \
-		|| pass "the release binary contains no protocol debug printer"
+  grep -a -q -e "--server-debug-protocol" -e "<redacted>" "${EXECUTABLE}" \
+    && fail "the release binary contains the protocol debug printer" \
+    || pass "the release binary contains no protocol debug printer"
 fi
 rm -rf "${MANIFEST_DIR}"
 
