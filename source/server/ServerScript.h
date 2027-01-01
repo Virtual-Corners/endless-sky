@@ -40,7 +40,8 @@ class UI;
 // keyboard would. "command" holds an engine command for the given number of
 // ticks. "expect" checks the game state at that tick: landed, flying, moving,
 // "faster-than <speed>", stopped (in flight), "planet <name>", or
-// "system <name>". Failed expectations are logged and counted.
+// "system <name>". Failed expectations are logged and counted. "report" logs
+// the flagship's position, velocity, and facing, so two runs can be compared.
 class ServerScript {
 public:
 	bool Load(const std::filesystem::path &path, std::string &error);
@@ -56,7 +57,7 @@ public:
 private:
 	struct Action {
 		uint64_t tick = 0;
-		enum class Type { KEY, COMMAND, EXPECT } type = Type::KEY;
+		enum class Type { KEY, COMMAND, EXPECT, REPORT } type = Type::KEY;
 		int key = 0;
 		Command command;
 		uint64_t duration = 1;
@@ -71,6 +72,7 @@ private:
 
 
 private:
+	void Report(const Action &action, MainPanel &mainPanel, const PlayerInfo &player) const;
 	bool Check(const Action &action, UI &panels, MainPanel &mainPanel, const PlayerInfo &player) const;
 
 

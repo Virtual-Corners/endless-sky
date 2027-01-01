@@ -29,8 +29,24 @@ unset DISPLAY WAYLAND_DISPLAY
 export SDL_VIDEODRIVER=none-available
 
 # Every run is bounded so a hang fails instead of stalling CI.
+run_raw() {
+	timeout --kill-after=5s 300s "${EXECUTABLE}" --server --resources "${RESOURCES}" "$@"
+}
+
+# The sprite manifest for this build, written once from the images.
+MANIFEST_DIR=$(mktemp -d)
+MANIFEST="${MANIFEST_DIR}/sprite-manifest.txt"
+CONFIG=$(new_config)
+OUTPUT=$(run_raw --server-write-manifest "${MANIFEST}" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+rm -rf "${CONFIG}"
+if [ "${STATUS}" -ne 0 ] || [ ! -s "${MANIFEST}" ]; then
+	echo "FAIL: could not write the sprite manifest (${STATUS}): ${OUTPUT}"
+	exit 1
+fi
+pass "wrote the sprite manifest ($(grep -c '^sprite' "${MANIFEST}") sprites, $(grep -c '^mask' "${MANIFEST}") mask frames, $(du -h "${MANIFEST}" | cut -f1))"
+
 run_server() {
-	timeout --kill-after=5s 120s "${EXECUTABLE}" --server --resources "${RESOURCES}" "$@"
+	run_raw --server-manifest "${MANIFEST}" "$@"
 }
 
 # Test 1: 600 ticks at 60 ticks per second take about ten seconds and exit 0.
@@ -75,6 +91,9 @@ OUTPUT=$(run_server --server-script "${HERE}/flight.txt" --config "${CONFIG}" 2>
 [ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 7 passed, 0 failed" \
 	&& pass "took off, flew, and stopped under server mode" \
 	|| fail "flight script failed (${STATUS}): ${OUTPUT}"
+echo "${OUTPUT}" | grep -q "no collision masks\|collision mask not found" \
+	&& fail "sprites were missing collision masks in flight" \
+	|| pass "every sprite in flight had its collision masks"
 rm -rf "${CONFIG}"
 
 # Test 5: a script stopped before its last step fails instead of passing.
@@ -84,5 +103,60 @@ OUTPUT=$(run_server --server-script "${HERE}/flight.txt" --server-ticks 100 --co
 	&& pass "a truncated script fails" \
 	|| fail "a truncated script didn't fail (${STATUS}): ${OUTPUT}"
 rm -rf "${CONFIG}"
+
+# Test 6: the manifest matches the images exactly; sizes and masks match the
+# game's own image load; and masks rebuilt from it collide exactly like masks
+# traced from the images (including animated sprites).
+CONFIG=$(new_config)
+OUTPUT=$(run_raw --server-check-manifest "${MANIFEST}" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "^0 difference(s)" \
+	&& pass "manifest matches the images: $(echo "${OUTPUT}" | grep -oE '(Matched|Probed).*' | tr '\n' ' ')" \
+	|| fail "manifest check failed (${STATUS}): ${OUTPUT}"
+rm -rf "${CONFIG}"
+
+# Test 7: a manifest from another build, or no manifest, is refused with a clear error.
+sed '2s/.*/build\tsome-other-build/' "${MANIFEST}" > "${MANIFEST_DIR}/other.txt"
+CONFIG=$(new_config)
+OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/other.txt" --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "sprite manifest doesn't match this build" \
+	&& pass "a manifest from another build is refused" \
+	|| fail "expected a build mismatch refusal, got ${STATUS}: ${OUTPUT}"
+OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/missing.txt" --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 1 ] && pass "a missing manifest is refused" || fail "a missing manifest was accepted: ${OUTPUT}"
+# A cut-off manifest, a corrupt one, and one for other data sources are refused.
+head -n 1000 "${MANIFEST}" > "${MANIFEST_DIR}/cut.txt"
+sed '0,/^sprite\t/s/^\(sprite\t[^\t]*\t\)[0-9]*/\1-5/' "${MANIFEST}" > "${MANIFEST_DIR}/corrupt.txt"
+sed 's/^source\tresources$/source\tresources\nsource\tsome-plugin/' "${MANIFEST}" > "${MANIFEST_DIR}/plugin.txt"
+awk 'BEGIN{skip=0} /^sprite\tship\//{if(!done){skip=1; done=1; print; next}} /^sprite\t/{skip=0} skip&&(/^mask$/||/^outline\t/){next} {print}' "${MANIFEST}" > "${MANIFEST_DIR}/stripped.txt"
+for BAD in cut:incomplete corrupt:"out of range" plugin:"other data sources" stripped:"masks don't match"; do
+	OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/${BAD%%:*}.txt" --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+	[ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "${BAD#*:}" \
+		&& pass "a ${BAD%%:*} manifest is refused" \
+		|| fail "expected a ${BAD%%:*} manifest to be refused, got ${STATUS}: ${OUTPUT}"
+done
+rm -rf "${CONFIG}"
+
+# Test 8: landing parity. The same landing script passes with the manifest and
+# with images loaded the single-player way, along the same flight path. Take-off
+# placement is random, so both runs use the same fixed seed (--rngseed). The
+# engine's worker threads have their own unseeded generators, so both runs use
+# one worker thread.
+for MODE in manifest images; do
+	CONFIG=$(new_config)
+	if [ "${MODE}" = manifest ]; then
+		OUTPUT=$(run_server --rngseed 7 --tq-threads 1 --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+	else
+		OUTPUT=$(run_raw --rngseed 7 --tq-threads 1 --server-load-images --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+	fi
+	[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 3 passed, 0 failed" \
+		&& pass "landed on Earth with ${MODE}" \
+		|| fail "landing with ${MODE} failed (${STATUS}): ${OUTPUT}"
+	echo "${OUTPUT}" | grep -o "script: tick .* report .*" > "${MANIFEST_DIR}/path-${MODE}.txt"
+	rm -rf "${CONFIG}"
+done
+[ -s "${MANIFEST_DIR}/path-manifest.txt" ] && diff "${MANIFEST_DIR}/path-manifest.txt" "${MANIFEST_DIR}/path-images.txt" > /dev/null \
+	&& pass "both modes flew the same path: $(tail -n 1 "${MANIFEST_DIR}/path-manifest.txt")" \
+	|| fail "the flight paths differ: $(diff "${MANIFEST_DIR}/path-manifest.txt" "${MANIFEST_DIR}/path-images.txt" | head -n 6)"
+rm -rf "${MANIFEST_DIR}"
 
 exit ${FAILED}

@@ -97,7 +97,7 @@ bool ServerScript::Load(const filesystem::path &path, string &error)
 			action.line = static_cast<int>(actions.size()) + 1;
 			if(node.Size() < 3 || node.Token(0) != "at" || !ParseTicks(node.Token(1), action.tick))
 			{
-				error = "step " + to_string(action.line) + ": expected \"at <tick> <key|command|expect> ...\"";
+				error = "step " + to_string(action.line) + ": expected \"at <tick> <key|command|expect|report> ...\"";
 				return false;
 			}
 			const string &verb = node.Token(2);
@@ -134,6 +134,8 @@ bool ServerScript::Load(const filesystem::path &path, string &error)
 					}
 				}
 			}
+			else if(verb == "report" && node.Size() == 3)
+				action.type = Action::Type::REPORT;
 			else if(verb == "expect" && node.Size() >= 4)
 			{
 				action.type = Action::Type::EXPECT;
@@ -174,6 +176,8 @@ void ServerScript::Step(uint64_t tick, UI &panels, MainPanel &mainPanel, const P
 		}
 		else if(action.type == Action::Type::COMMAND)
 			holds.push_back({action.command, tick + action.duration});
+		else if(action.type == Action::Type::REPORT)
+			Report(action, mainPanel, player);
 		else if(Check(action, panels, mainPanel, player))
 			++passes;
 		else
@@ -257,4 +261,25 @@ bool ServerScript::Check(const Action &action, UI &panels, MainPanel &mainPanel,
 		+ (result ? "pass" : "FAIL") + (actual.empty() ? "" : " (actual: " + actual + ")")
 		+ " speed " + to_string(speed), result ? Logger::Level::INFO : Logger::Level::ERROR);
 	return result;
+}
+
+
+
+void ServerScript::Report(const Action &action, MainPanel &mainPanel, const PlayerInfo &player) const
+{
+	// The engine may still be calculating this tick; read the finished state.
+	mainPanel.GetEngine().Wait();
+	const Ship *flagship = player.Flagship();
+	string text = "none";
+	if(flagship && !player.GetPlanet())
+	{
+		char buffer[200];
+		snprintf(buffer, sizeof(buffer), "%.17g %.17g velocity %.17g %.17g facing %.17g",
+			flagship->Position().X(), flagship->Position().Y(), flagship->Velocity().X(),
+			flagship->Velocity().Y(), flagship->Facing().Degrees());
+		text = buffer;
+	}
+	else if(player.GetPlanet())
+		text = "landed on " + player.GetPlanet()->TrueName();
+	Logger::Log("script: tick " + to_string(action.tick) + " report flagship " + text, Logger::Level::INFO);
 }

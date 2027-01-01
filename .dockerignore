@@ -1,0 +1,4 @@
+# server-mode hook: keep local build output out of the server image's build context.
+build/
+install/
+.git/
