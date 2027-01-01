@@ -170,7 +170,7 @@ done < <(timeout --kill-after=5s 600s python3 "${HERE}/protocol_client.py" "${EX
 
 # Test 10: a release build contains no protocol debug printer. Builds configured
 # with -DES_SERVER_PROTOCOL_DEBUG=ON are development builds and skip this check.
-if [ -z "${ES_SERVER_PROTOCOL_DEBUG_BUILD}" ]; then
+if [ -z "${ES_SERVER_PROTOCOL_DEBUG_BUILD:-}" ]; then
 	grep -a -q -e "--server-debug-protocol" -e "<redacted>" "${EXECUTABLE}" \
 		&& fail "the release binary contains the protocol debug printer" \
 		|| pass "the release binary contains no protocol debug printer"
