@@ -28,9 +28,14 @@ new_config() {
 unset DISPLAY WAYLAND_DISPLAY
 export SDL_VIDEODRIVER=none-available
 
+# Every run is bounded so a hang fails instead of stalling CI.
+run_server() {
+	timeout 120 "${EXECUTABLE}" --server --resources "${RESOURCES}" "$@"
+}
+
 # Test 1: 600 ticks at 60 ticks per second take about ten seconds and exit 0.
 CONFIG=$(new_config)
-if OUTPUT=$("${EXECUTABLE}" --server --server-ticks 600 --resources "${RESOURCES}" --config "${CONFIG}" 2>&1); then
+if OUTPUT=$(run_server --server-ticks 600 --config "${CONFIG}" 2>&1); then
 	echo "${OUTPUT}" | grep -q "server: stopped after 600 ticks" \
 		&& pass "server mode ran 600 ticks and stopped" \
 		|| fail "server mode did not report 600 ticks: ${OUTPUT}"
@@ -47,14 +52,29 @@ else
 fi
 rm -rf "${CONFIG}"
 
-# Test 2: with no saved pilot, server mode exits with an error instead of hanging.
+# Test 2: with no saved pilot, server mode exits 1 with a clear error instead of hanging.
 CONFIG=$(new_config)
 rm "${CONFIG}/recent.txt"
-if "${EXECUTABLE}" --server --server-ticks 60 --resources "${RESOURCES}" --config "${CONFIG}" > /dev/null 2>&1; then
-	fail "server mode started with no saved pilot"
-else
-	pass "server mode refuses to start with no saved pilot"
-fi
+OUTPUT=$(run_server --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "no saved pilot found" \
+	&& pass "server mode refuses to start with no saved pilot" \
+	|| fail "expected exit 1 and a no-pilot error, got ${STATUS}: ${OUTPUT}"
+rm -rf "${CONFIG}"
+
+# Test 3: a malformed tick count is refused with exit 1, not a crash.
+CONFIG=$(new_config)
+OUTPUT=$(run_server --server-ticks -5 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "needs a positive whole number" \
+	&& pass "a malformed --server-ticks is refused" \
+	|| fail "expected exit 1 for --server-ticks -5, got ${STATUS}: ${OUTPUT}"
+rm -rf "${CONFIG}"
+
+# Test 4: the simulation runs in flight: take off, thrust, and stop.
+CONFIG=$(new_config)
+OUTPUT=$(run_server --server-script "${HERE}/flight.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 6 passed, 0 failed" \
+	&& pass "took off, flew, and stopped under server mode" \
+	|| fail "flight script failed (${STATUS}): ${OUTPUT}"
 rm -rf "${CONFIG}"
 
 exit ${FAILED}

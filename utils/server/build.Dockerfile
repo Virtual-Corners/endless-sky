@@ -1,4 +1,4 @@
-# Build environment for Endless Sky's headless server mode (Space Truckers fork).
+# Build environment for Endless Sky's headless server mode.
 # Uses Ubuntu's system libraries instead of vcpkg so a clean build needs no
 # dependency compile step.
 FROM ubuntu:24.04

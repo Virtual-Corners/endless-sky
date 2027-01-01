@@ -1,0 +1,12 @@
+# Take off from the test pilot's planet, fly, and stop.
+script
+	at 30 expect landed
+	at 30 expect planet Earth
+	# "d" is the planet screen's depart key.
+	at 60 key d
+	at 120 expect flying
+	at 120 expect system Sol
+	at 130 command "Forward thrust" 60
+	at 200 expect moving
+	at 210 command "Stop your ship" 240
+	at 460 expect stopped

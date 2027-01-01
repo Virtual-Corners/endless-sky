@@ -27,6 +27,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../PluginManager.h"
 #include "../Preferences.h"
 #include "../Screen.h"
+#include "ServerScript.h"
 #include "../TaskQueue.h"
 #include "TickClock.h"
 #include "../UI.h"
@@ -35,6 +36,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include <csignal>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -59,7 +62,29 @@ namespace {
 	struct Options {
 		// Stop after this many ticks; zero means run until told to stop.
 		uint64_t maxTicks = 0;
+		// A scripted input file for tests, if any.
+		string script;
 	};
+
+
+	// Parse a whole positive integer, rejecting signs, junk, and overflow.
+	uint64_t ParseCount(const char *flag, const char *text)
+	{
+		if(!text || !*text || *text < '0' || *text > '9')
+			throw runtime_error(string(flag) + " needs a positive whole number.");
+		size_t used = 0;
+		uint64_t value = 0;
+		try {
+			value = stoull(text, &used);
+		}
+		catch(const exception &)
+		{
+			throw runtime_error(string(flag) + " needs a positive whole number.");
+		}
+		if(text[used] || !value)
+			throw runtime_error(string(flag) + " needs a positive whole number.");
+		return value;
+	}
 
 
 	Options ParseOptions(const char *const *argv)
@@ -67,8 +92,14 @@ namespace {
 		Options options;
 		for(const char *const *it = argv + 1; *it; ++it)
 		{
-			if(!strcmp(*it, "--server-ticks") && it[1])
-				options.maxTicks = stoull(*++it);
+			if(!strcmp(*it, "--server-ticks"))
+				options.maxTicks = ParseCount("--server-ticks", *++it);
+			else if(!strcmp(*it, "--server-script"))
+			{
+				if(!it[1])
+					throw runtime_error("--server-script needs a file.");
+				options.script = *++it;
+			}
 		}
 		return options;
 	}
@@ -83,6 +114,15 @@ namespace {
 	double Milliseconds(TickClock::Clock::duration duration)
 	{
 		return chrono::duration<double, milli>(duration).count();
+	}
+
+
+	void LogOverruns(TickClock &clock)
+	{
+		const TickClock::OverrunReport report = clock.TakeOverrunReport();
+		if(report.count)
+			Log(to_string(report.count) + " tick(s) overran; the worst was "
+				+ to_string(Milliseconds(report.worst)) + " ms late.", Logger::Level::WARNING);
 	}
 }
 
@@ -100,13 +140,13 @@ bool ServerMode::IsRequested(const char *const *argv)
 
 int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 {
-	const Options options = ParseOptions(argv);
 	Logger::Session logSession{false};
 
 	signal(SIGTERM, RequestStop);
 	signal(SIGINT, RequestStop);
 
 	try {
+		const Options options = ParseOptions(argv);
 		Command::Init();
 		Preferences::Init();
 		Preferences::Load();
@@ -116,6 +156,9 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		// ever uploaded to a GPU.
 		TaskQueue queue;
 		GameData::BeginLoad(queue, player, true, false, true).wait();
+		// Errors from the loading threads arrive as synchronous tasks; handle
+		// them before building the game state.
+		queue.FinishAllTasks();
 		GameData::FinishLoading();
 
 		DataFile globalConditions(Files::Config() / "global conditions.txt");
@@ -134,9 +177,21 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		}
 		Log("loaded pilot; starting the simulation at " + to_string(TICKS_PER_SECOND) + " ticks per second.");
 
+		ServerScript script;
+		if(!options.script.empty())
+		{
+			string error;
+			if(!script.Load(options.script, error))
+			{
+				Log("can't load the script " + options.script + ": " + error, Logger::Level::ERROR);
+				return 1;
+			}
+		}
+
 		UI gamePanels;
 		gamePanels.CanSave(true);
-		gamePanels.Push(new MainPanel(player));
+		auto mainPanel = make_shared<MainPanel>(player);
+		gamePanels.Push(mainPanel);
 
 		const TickClock::Clock::time_point simStart = TickClock::Clock::now();
 		TickClock clock(TICKS_PER_SECOND, simStart);
@@ -144,26 +199,27 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		while(!stopRequested && !gamePanels.IsDone())
 		{
 			queue.ProcessSyncTasks();
+			if(!options.script.empty())
+				script.Step(clock.Ticks(), gamePanels, *mainPanel, player);
 			gamePanels.StepAll();
 
 			const TickClock::Clock::time_point now = TickClock::Clock::now();
-			const TickClock::Clock::duration wait = clock.EndTick(now);
+			const TickClock::Clock::time_point wake = now + clock.EndTick(now);
 
 			// Report overruns at most once a second so a slow box doesn't flood the log.
 			if(now - lastReport >= chrono::seconds(1))
 			{
 				lastReport = now;
-				const TickClock::OverrunReport report = clock.TakeOverrunReport();
-				if(report.count)
-					Log(to_string(report.count) + " tick(s) overran in the last second; worst was "
-						+ to_string(Milliseconds(report.worst)) + " ms late.", Logger::Level::WARNING);
+				LogOverruns(clock);
 			}
 
 			if(options.maxTicks && clock.Ticks() >= options.maxTicks)
 				break;
-			if(wait > TickClock::Clock::duration::zero())
-				this_thread::sleep_for(wait);
+			if(!options.script.empty() && !options.maxTicks && script.IsDone(clock.Ticks()))
+				break;
+			this_thread::sleep_until(wake);
 		}
+		LogOverruns(clock);
 
 		// Endless Sky saves only while landed.
 		if(player.GetPlanet() && gamePanels.CanSave())
@@ -171,6 +227,13 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		const double seconds = chrono::duration<double>(TickClock::Clock::now() - simStart).count();
 		Log("stopped after " + to_string(clock.Ticks()) + " ticks in " + to_string(seconds) + " s with "
 			+ to_string(clock.TotalOverruns()) + " overrun(s).");
+		if(!options.script.empty())
+		{
+			Log("script: " + to_string(script.Passes()) + " passed, " + to_string(script.Failures()) + " failed.",
+				script.Failures() ? Logger::Level::ERROR : Logger::Level::INFO);
+			if(script.Failures())
+				return 1;
+		}
 	}
 	catch(const exception &error)
 	{

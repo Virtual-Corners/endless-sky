@@ -54,7 +54,7 @@ account
 	history
 cargo
 	commodities
-		Food 150
+		Food 20
 visited Sol
 "visited planet" Earth
 visited "Alpha Centauri"

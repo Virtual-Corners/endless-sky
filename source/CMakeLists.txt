@@ -528,6 +528,8 @@ endif()
 target_sources(EndlessSkyLib PRIVATE
 	server/ServerMode.cpp
 	server/ServerMode.h
+	server/ServerScript.cpp
+	server/ServerScript.h
 	server/TickClock.cpp
 	server/TickClock.h
 )
