@@ -94,6 +94,7 @@ Sent on every tick whose number is a multiple of `interval` (from `AUTH`), after
 | planet | str | The planet landed on, or empty. |
 | flagship | u32 | The flagship's object id, or 0. |
 | target | u32 | The flagship's target ship's object id, or 0. |
+| target stellar | u32 | The object id of the stellar object the flagship is headed for (set by `LAND`), or 0. |
 | shields | f32 | Flagship shields, 0 to 1. |
 | hull | f32 | Flagship hull, 0 to 1. |
 | energy | f32 | Flagship energy, 0 to 1. |
@@ -136,6 +137,46 @@ Ids of ships, minables, and flotsam follow the object. Stellar object ids follow
 | Field | Type | Notes |
 |---|---|---|
 | nonce | u32 | Returned in `PONG`. |
+
+### `COMMAND` (0x30)
+
+The keys the pilot is holding right now, and where they're aiming. Send the full bitmask every frame, releases included. A bitmask (and its aim point) with no update for 250 ms counts as all keys released, so a lost connection or a stalled controller can't leave a ship thrusting, firing, or steering.
+
+With no fresh aim point, server mode turns off mouse steering and the turret override, whatever Endless Sky's mouse-control preferences say.
+
+Server mode reads the latest bitmask once per tick, so hold a key for at least one tick (about 17 ms): a press and release that both arrive between two ticks is never seen.
+
+| Field | Type | Notes |
+|---|---|---|
+| held | u64 | One bit per held key (below). Reserved bits are a protocol error. |
+| flags | u8 | Bit 0: the aim point is set. Other bits are reserved and a protocol error. |
+| aim x, aim y | f32 | The aim point in world units, where the mouse would be. Must be finite, within 1e9. |
+
+Server mode hands the held keys to Endless Sky's engine in place of the keyboard, so the engine's own rules apply: a key press is a change from released to held; `LAND` and `BOARD` pressed again within a second cycle their target; a held `JUMP` waits and the jump starts on release; `SHIFT`+`BACK` is a stop; `SHIFT`+`JUMP` is a fleet jump; `SHIFT`+`TARGET` cycles through escorts. The aim point stands in for the mouse, for `MOUSE_TURNING_HOLD` and turret aiming.
+
+| Bit | Key | | Bit | Key |
+|---|---|---|---|---|
+| 0 | `FORWARD` | | 15 | `NEAREST` |
+| 1 | `LEFT` | | 16 | `NEAREST_ASTEROID` |
+| 2 | `RIGHT` | | 17 | `DEPLOY` |
+| 3 | `BACK` | | 18 | `CLOAK` |
+| 4 | `AFTERBURNER` | | 19 | `AUTOSTEER` |
+| 5 | `PRIMARY` | | 20 | `SHIFT` |
+| 6 | `SECONDARY` | | 21 | `MOUSE_TURNING_HOLD` |
+| 7 | `SELECT` | | 22 | `AIM_TURRET_HOLD` |
+| 8 | `LAND` | | 23 | `FIGHT` |
+| 9 | `BOARD` (refused in version 1) | | 24 | `GATHER` |
+| 10 | `HAIL` (refused in version 1) | | 25 | `HOLD_POSITION` |
+| 11 | `SCAN` (refused in version 1) | | 26 | `HOLD_FIRE` |
+| 12 | `JUMP` | | 27 | `AMMO` (refused in version 1) |
+| 13 | `FLEET_JUMP` | | 28 | `HARVEST` |
+| 14 | `TARGET` | | 29 | `TAKE_OFF` |
+
+Bits 30 to 63 are reserved. `BOARD`, `HAIL`, and `SCAN` keep their numbers but are refused like reserved bits, since they open screens (boarding, hailing, scan results) that version 1 gives the controller no way to close. `AMMO` is refused too: it's a main-screen key (a preference toggle) that the engine never reads. The wire numbering is the protocol's own and doesn't follow Endless Sky's internal command bits.
+
+`TAKE_OFF` is server mode's own: a new press made while landed presses the planet screen's depart key, so the planet's own departure checks run. A press held while the planet screen isn't on top yet (it opens a tick after landing) waits for it. It's never sent to any other screen: a mission dialog reads that key as "decline". If a departure check opens a warning dialog, the pilot stays landed; dialogs come with a later issue. Elsewhere `TAKE_OFF` does nothing.
+
+Other keys that open a screen in the windowed game (the map, the info screen) aren't in the list. Landing opens the planet screen, which `TAKE_OFF` leaves; missions' conversations and dialogs there come with a later issue.
 
 ## Debug printing
 

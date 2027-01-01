@@ -16,6 +16,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "Protocol.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 
@@ -310,6 +312,37 @@ bool Protocol::ParsePing(const string &body, uint32_t &nonce, string &error)
 
 
 
+bool Protocol::ParseCommand(const string &body, uint64_t validBits, Input &input, string &error)
+{
+	Reader reader(body);
+	uint8_t flags = 0;
+	if(!reader.U64(input.held) || !reader.U8(flags) || !reader.F32(input.aimX) || !reader.F32(input.aimY)
+			|| !reader.AtEnd())
+	{
+		error = "malformed COMMAND";
+		return false;
+	}
+	if(input.held & ~validBits)
+	{
+		error = "COMMAND holds reserved key bits";
+		return false;
+	}
+	if(flags & ~1)
+	{
+		error = "COMMAND has reserved flags";
+		return false;
+	}
+	input.hasAim = flags & 1;
+	if(!isfinite(input.aimX) || !isfinite(input.aimY) || fabs(input.aimX) > 1e9f || fabs(input.aimY) > 1e9f)
+	{
+		error = "COMMAND aim point out of range";
+		return false;
+	}
+	return true;
+}
+
+
+
 bool Protocol::TokensMatch(const string &a, const string &b)
 {
 	// Always walk the longer length, so timing doesn't reveal where they differ.
@@ -379,6 +412,21 @@ string Protocol::Describe(uint8_t type, const string &body)
 			if(reader.U64(tick))
 				field("tick", to_string(tick));
 			return (static_cast<Type>(type) == Type::PING ? "PING" : "PONG") + text;
+		}
+		case Type::COMMAND:
+		{
+			uint64_t held = 0;
+			uint8_t flags = 0;
+			float x = 0.f;
+			float y = 0.f;
+			if(reader.U64(held) && reader.U8(flags) && reader.F32(x) && reader.F32(y))
+			{
+				char buffer[96];
+				snprintf(buffer, sizeof(buffer), "held=0x%llx aim=%s%g,%g", static_cast<unsigned long long>(held),
+					flags & 1 ? "" : "none:", x, y);
+				text += string(" ") + buffer;
+			}
+			return "COMMAND" + text;
 		}
 		case Type::SPRITE:
 		{

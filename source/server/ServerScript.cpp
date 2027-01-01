@@ -22,6 +22,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../MainPanel.h"
 #include "../Planet.h"
 #include "../PlayerInfo.h"
+#include "ServerInput.h"
 #include "../Ship.h"
 #include "../System.h"
 #include "../UI.h"
@@ -53,22 +54,6 @@ namespace {
 		{"space", SDLK_SPACE},
 		{"tab", SDLK_TAB},
 	};
-
-
-	void SendKey(UI &panels, int key, bool down)
-	{
-		SDL_Event event{};
-#ifdef ES_USE_SDL3
-		event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
-		event.key.key = key;
-		event.key.down = down;
-#else
-		event.type = down ? SDL_KEYDOWN : SDL_KEYUP;
-		event.key.keysym.sym = key;
-		event.key.state = down ? SDL_PRESSED : SDL_RELEASED;
-#endif
-		panels.Handle(event);
-	}
 
 
 	// Scripts stay far below this, so tick sums can never overflow.
@@ -171,8 +156,7 @@ void ServerScript::Step(uint64_t tick, UI &panels, MainPanel &mainPanel, const P
 		const Action &action = actions[next];
 		if(action.type == Action::Type::KEY)
 		{
-			SendKey(panels, action.key, true);
-			SendKey(panels, action.key, false);
+			ServerInput::PressKey(panels, action.key);
 		}
 		else if(action.type == Action::Type::COMMAND)
 			holds.push_back({action.command, tick + action.duration});

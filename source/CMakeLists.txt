@@ -530,6 +530,8 @@ target_sources(EndlessSkyLib PRIVATE
 	server/ServerMode.h
 	server/Protocol.cpp
 	server/Protocol.h
+	server/ServerInput.cpp
+	server/ServerInput.h
 	server/ServerLink.cpp
 	server/ServerLink.h
 	server/ServerScript.cpp

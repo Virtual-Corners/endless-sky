@@ -29,6 +29,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../Preferences.h"
 #include "../Screen.h"
 #include "ServerBuildId.h"
+#include "ServerInput.h"
 #include "ServerLink.h"
 #include "ServerScript.h"
 #include "../image/SpriteLoadManager.h"
@@ -375,6 +376,9 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		TickClock clock(TICKS_PER_SECOND, simStart);
 		TickClock::Clock::time_point lastReport = TickClock::Clock::now();
 		bool controllerClosed = false;
+		bool takeOffHeld = false;
+		bool takeOffPending = false;
+		ServerInput::Reset();
 		while(!stopRequested && !gamePanels.IsDone())
 		{
 			if(options.port)
@@ -391,6 +395,34 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 				{
 					controllerClosed = true;
 					break;
+				}
+			}
+			if(options.port)
+			{
+				// Take off on a TAKE_OFF press while landed, through the planet
+				// panel's own depart key, so its checks run as in single-player. The
+				// press waits while held until the planet panel is on top (it opens a
+				// step after landing), and never goes to another panel, such as a
+				// mission dialog, where 'd' means something else.
+				const bool takeOff = ServerInput::HeldBits(ServerInput::Clock::now())
+					& (uint64_t(1) << ServerInput::TAKE_OFF);
+				// Only a press made while landed counts: one held through a landing
+				// doesn't take off again.
+				if(!takeOff || !player.GetPlanet())
+					takeOffPending = false;
+				else if(!takeOffHeld)
+					takeOffPending = true;
+				takeOffHeld = takeOff;
+				// The build has no RTTI, so the planet panel is found by place: while
+				// landed, the main panel pushes it directly on top of itself, and every
+				// other screen (outfitter, dialogs, conversations) goes above it.
+				const auto &stack = gamePanels.Stack();
+				const bool planetPanelOnTop = stack.size() == 2 && stack[0] == mainPanel
+					&& gamePanels.IsTop(stack[1].get());
+				if(takeOffPending && player.GetPlanet() && planetPanelOnTop)
+				{
+					ServerInput::PressKey(gamePanels, 'd');
+					takeOffPending = false;
 				}
 			}
 			queue.ProcessSyncTasks();

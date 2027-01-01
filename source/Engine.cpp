@@ -56,6 +56,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "shader/RingShader.h"
 #include "ScanType.h"
 #include "Screen.h"
+#include "server/ServerInput.h"
+#include "server/ServerMode.h"
 #include "Ship.h"
 #include "ship/ShipAICache.h"
 #include "ShipEvent.h"
@@ -80,6 +82,9 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cmath>
 #include <ranges>
 #include <string>
+
+// server-mode hook: server/ServerInput.h and server/ServerMode.h, included above, replace the
+// keyboard and mouse with the controller's input in server mode.
 
 using namespace std;
 
@@ -2278,7 +2283,11 @@ void Engine::HandleKeyboardInputs()
 
 	// Determine which new keys were pressed by the player.
 	Command oldHeld = keyHeld;
-	keyHeld.ReadKeyboard();
+	// server-mode hook: in server mode, held keys come from the controller's bitmask.
+	if(ServerMode::IsRunning())
+		keyHeld = ServerInput::Held(ServerInput::Clock::now());
+	else
+		keyHeld.ReadKeyboard();
 	keyHeld |= queued;
 	queued.Clear();
 	Command keyDown = keyHeld.AndNot(oldHeld);
@@ -2513,12 +2522,38 @@ void Engine::HandleMouseClicks()
 void Engine::HandleMouseInput(Command &activeCommands)
 {
 	bool rightMouseButtonHeld = false;
-	mouse_pos_t mousePosX, mousePosY;
-	if((SDL_GetMouseState(&mousePosX, &mousePosY) & SDL_BUTTON_RMASK) != 0)
-		rightMouseButtonHeld = true;
+	// server-mode hook: in server mode, the controller's world-space aim point
+	// stands in for the mouse (there is no mouse, and no right button). The AI
+	// reads the mouse as an offset from the flagship, which the windowed game
+	// keeps at the center of the screen.
+	// With no fresh aim point there's no mouse steering or turret override,
+	// whatever the mouse-control preferences say.
+	if(ServerMode::IsRunning())
+	{
+		if(!ServerInput::HasAim(ServerInput::Clock::now()))
+		{
+			ai.SetMousePosition(Point());
+			isMouseHoldEnabled = false;
+			isMouseTurningEnabled = false;
+			activeCommands.Clear(Command::MOUSE_TURNING_HOLD | Command::AIM_TURRET_HOLD);
+			// The AI overrides turrets when this preference and the hold key differ.
+			if(Preferences::Has(Preferences::MOUSE_CONTROL_TURRETS))
+				activeCommands.Set(Command::AIM_TURRET_HOLD);
+			return;
+		}
+		const Ship *flagship = player.Flagship();
+		const Point origin = flagship ? flagship->Position() : camera.Center();
+		ai.SetMousePosition(ServerInput::Aim() - origin);
+	}
+	else
+	{
+		mouse_pos_t mousePosX, mousePosY;
+		if((SDL_GetMouseState(&mousePosX, &mousePosY) & SDL_BUTTON_RMASK) != 0)
+			rightMouseButtonHeld = true;
 
-	Point relPos = Point(mousePosX, mousePosY) - Point(Screen::RawWidth(), Screen::RawHeight()) / 2;
-	ai.SetMousePosition(relPos / zoom);
+		Point relPos = Point(mousePosX, mousePosY) - Point(Screen::RawWidth(), Screen::RawHeight()) / 2;
+		ai.SetMousePosition(relPos / zoom);
+	}
 
 	isMouseHoldEnabled = activeCommands.Has(Command::MOUSE_TURNING_HOLD);
 	activeCommands.Clear(Command::MOUSE_TURNING_HOLD);
