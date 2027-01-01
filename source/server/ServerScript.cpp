@@ -301,11 +301,13 @@ bool ServerScript::Check(const Action &action, UI &panels, MainPanel &mainPanel,
 	}
 	else if(want[0] == "mission" && want.size() == 2)
 	{
-		// An active mission, by its true name.
+		// An active mission, by its true name. Failed missions stay in the list
+		// until Endless Sky removes them, so they don't count.
 		result = any_of(player.Missions().begin(), player.Missions().end(),
-			[&want](const Mission &mission) { return mission.TrueName() == want[1]; });
+			[&want](const Mission &mission) { return mission.TrueName() == want[1] && !mission.IsFailed(); });
 		for(const Mission &mission : player.Missions())
-			actual += (actual.empty() ? "" : ", ") + mission.TrueName();
+			if(!mission.IsFailed())
+				actual += (actual.empty() ? "" : ", ") + mission.TrueName();
 		actual = "active: " + (actual.empty() ? "none" : actual);
 	}
 	else if(want[0] == "condition" && want.size() == 3)

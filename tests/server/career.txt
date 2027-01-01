@@ -34,6 +34,7 @@ script
 	at 3300 expect landed
 	at 3300 expect planet Earth
 	at 3310 key t
+	# Trading keeps the commodity selected on the first visit (Food).
 	at 3320 key =
 	at 3330 expect cargo Food 2
 	at 3340 save
