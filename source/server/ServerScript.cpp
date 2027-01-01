@@ -28,11 +28,24 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include <algorithm>
 #include <charconv>
+#include <locale>
 #include <map>
+#include <sstream>
 
 using namespace std;
 
 namespace {
+	// Parse a whole token as a number, independent of the C locale. Floating-point
+	// from_chars isn't in Apple's libc++ or in GCC 10, which CI builds with.
+	bool ParseDouble(const string &text, double &value)
+	{
+		istringstream in(text);
+		in.imbue(locale::classic());
+		in >> value;
+		return !in.fail() && in.peek() == char_traits<char>::eof();
+	}
+
+
 	// Keys a script can press by name; any other single character presses itself.
 	const map<string, int> NAMED_KEYS = {
 		{"return", SDLK_RETURN},
@@ -220,9 +233,7 @@ bool ServerScript::Check(const Action &action, UI &panels, MainPanel &mainPanel,
 	else if(want[0] == "faster-than" && want.size() == 2)
 	{
 		double minimum = 0.;
-		const auto [end, status] = from_chars(want[1].data(), want[1].data() + want[1].size(), minimum);
-		result = inFlight && flagship && status == errc() && end == want[1].data() + want[1].size()
-			&& speed > minimum;
+		result = inFlight && flagship && ParseDouble(want[1], minimum) && speed > minimum;
 	}
 	else if(want[0] == "stopped")
 		result = inFlight && flagship && speed <= .01;
