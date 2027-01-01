@@ -2779,7 +2779,8 @@ int Ship::Scan(const PlayerInfo &player)
 	if(!commands.Has(Command::SCAN) || CannotAct(Ship::ActionType::SCAN))
 		return 0;
 
-	shared_ptr<const Ship> target = GetTargetShip();
+	// server-mode hook (spst): scan the scan target.
+	shared_ptr<const Ship> target = GetScanTargetShip();
 	if(!(target && target->IsTargetable()))
 		return 0;
 
@@ -4557,6 +4558,28 @@ shared_ptr<Ship> Ship::GetTargetShip() const
 
 
 
+// server-mode hook (spst).
+shared_ptr<Ship> Ship::GetScanTargetShip() const
+{
+	return hasScanTarget ? scanTargetShip.lock() : targetShip.lock();
+}
+
+
+
+// server-mode hook (spst).
+void Ship::SetScanTargetShip(const shared_ptr<Ship> &ship)
+{
+	if(ship != GetScanTargetShip())
+	{
+		cargoScan = 0.;
+		outfitScan = 0.;
+	}
+	scanTargetShip = ship;
+	hasScanTarget = static_cast<bool>(ship);
+}
+
+
+
 shared_ptr<Ship> Ship::GetShipToAssist() const
 {
 	return shipToAssist.lock();
@@ -4633,8 +4656,12 @@ void Ship::SetTargetShip(const shared_ptr<Ship> &ship)
 			ship->targetingList.push_back(weak_from_this());
 
 		// When you change targets, clear your scanning records.
-		cargoScan = 0.;
-		outfitScan = 0.;
+		// server-mode hook (spst): unless a separate scan target keeps them.
+		if(!hasScanTarget)
+		{
+			cargoScan = 0.;
+			outfitScan = 0.;
+		}
 	}
 	targetAsteroid.reset();
 }

@@ -3836,7 +3836,8 @@ double PlayerInfo::CargoScanFraction(const shared_ptr<const Ship> &target) const
 	for(const weak_ptr<Ship> &ship : it->second | views::keys)
 	{
 		const shared_ptr<Ship> shipPtr = ship.lock();
-		if(shipPtr && shipPtr->GetTargetShip() == target && shipPtr->CargoScanFraction() > max)
+		// server-mode hook (spst): progress belongs to the scan target.
+		if(shipPtr && shipPtr->GetScanTargetShip() == target && shipPtr->CargoScanFraction() > max)
 			max = shipPtr->CargoScanFraction();
 	}
 	return max;
@@ -3853,7 +3854,8 @@ double PlayerInfo::OutfitScanFraction(const shared_ptr<const Ship> &target) cons
 	for(const weak_ptr<Ship> &ship : it->second | views::keys)
 	{
 		const shared_ptr<Ship> shipPtr = ship.lock();
-		if(shipPtr && shipPtr->GetTargetShip() == target && shipPtr->OutfitScanFraction() > max)
+		// server-mode hook (spst): progress belongs to the scan target.
+		if(shipPtr && shipPtr->GetScanTargetShip() == target && shipPtr->OutfitScanFraction() > max)
 			max = shipPtr->OutfitScanFraction();
 	}
 	return max;
