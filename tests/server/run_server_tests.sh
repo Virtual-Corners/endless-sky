@@ -175,6 +175,22 @@ if [ -z "${ES_SERVER_PROTOCOL_DEBUG_BUILD:-}" ]; then
     && fail "the release binary contains the protocol debug printer" \
     || pass "the release binary contains no protocol debug printer"
 fi
+
+# Test 11: career actions through Endless Sky's own panels, headless
+# (docs/server-mode.md): buy, accept a mission in its conversation, take off,
+# land, and save; then a second server loads that save and checks it.
+CONFIG=$(new_config)
+echo "${CONFIG}/saves/Career Pilot.txt" > "${CONFIG}/recent.txt"
+OUTPUT=$(run_server --rngseed 7 --tq-threads 1 --server-script "${HERE}/career.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 17 passed, 0 failed" \
+  && pass "bought Food, accepted a mission in its conversation, flew, landed on Earth, bought more, and saved" \
+  || fail "the career script failed (${STATUS}): $(echo "${OUTPUT}" | grep -E "FAIL|rror" | head -n 6)"
+OUTPUT=$(run_server --server-script "${HERE}/career-reload.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 6 passed, 0 failed" \
+  && pass "the reloaded save holds the Food bought after the last landing and the accepted mission" \
+  || fail "the reloaded save is missing career changes (${STATUS}): $(echo "${OUTPUT}" | grep -E "FAIL|rror" | head -n 6)"
+rm -rf "${CONFIG}"
+
 rm -rf "${MANIFEST_DIR}"
 
 exit ${FAILED}

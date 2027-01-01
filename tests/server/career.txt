@@ -1,0 +1,41 @@
+# Career actions through Endless Sky's own panels with no display. Starting
+# landed on Earth: buy a ton of Food, take off, and land on Earth again
+# (landing is when Endless Sky creates the missions it offers; not the first
+# landing after a load). In the spaceport, accept James's last intro mission
+# through its conversation. Take off, land on Earth again, buy a second ton
+# of Food, and save. career-reload.txt then reloads the save: Food 2 can only
+# be there if a save after the last landing was written.
+script
+	at 30 expect landed
+	at 30 expect panels 2
+	at 40 key t
+	at 50 expect panels 3
+	at 60 key up
+	at 70 key =
+	at 80 expect cargo Food 1
+	at 90 key d
+	at 210 expect flying
+	at 210 expect cargo Food 1
+	at 215 land-on Earth
+	at 220 command "Land on planet / station" 1
+	at 1600 expect landed
+	at 1600 expect planet Earth
+	at 1610 key p
+	at 1650 expect panels 4
+	at 1660 key 1
+	at 1680 key return
+	at 1700 expect panels 3
+	at 1700 expect mission "Delve Intro [3 Transport]"
+	at 1700 expect condition "Delve Intro [3 Transport]: offered" 1
+	at 1710 key d
+	at 1830 expect flying
+	at 1835 land-on Earth
+	at 1840 command "Land on planet / station" 1
+	at 3300 expect landed
+	at 3300 expect planet Earth
+	at 3310 key t
+	# Trading keeps the commodity selected on the first visit (Food).
+	at 3320 key =
+	at 3330 expect cargo Food 2
+	at 3340 save
+	at 3350 expect mission "Delve Intro [3 Transport]"
