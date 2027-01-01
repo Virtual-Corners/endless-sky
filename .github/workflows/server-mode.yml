@@ -73,7 +73,7 @@ jobs:
   # Endless Sky's own unit and integration suites, on every pull request.
   # Upstream's CI runs them only when its path filters match, which skips
   # pull requests that change only server-mode files. Steps copied from
-  # upstream's Ubuntu job (24.04, GL, SDL2), without its ccache and benchmarks.
+  # upstream's Ubuntu job (24.04, GL, SDL2), without its benchmarks.
   es-suites:
     name: Endless Sky suites (Linux)
     runs-on: ubuntu-24.04
@@ -89,6 +89,12 @@ jobs:
     - name: Disable VM sound card
       run: |
         sudo sh -c 'echo "pcm.!default { type plug slave.pcm \"null\" }"  >> /etc/asound.conf'
+    # The linux-ci preset compiles through ccache.
+    - name: Setup ccache
+      uses: hendrikmuhs/ccache-action@v1
+      with:
+        key: ${{ runner.os }}-server-mode-es-suites
+        evict-old-files: '2d'
     - name: Setup vcpkg cache
       uses: TAServers/vcpkg-cache@v3
       id: vcpkg-cache
