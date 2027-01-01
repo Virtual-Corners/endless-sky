@@ -222,12 +222,18 @@ void ServerScript::Step(uint64_t tick, UI &panels, MainPanel &mainPanel, const P
 			// The engine's worker may be reading the ships; change targets between steps.
 			mainPanel.GetEngine().Wait();
 			const shared_ptr<Ship> flagship = Flagship(player);
-			if(!flagship)
+			const shared_ptr<Ship> target = PlayerShip(player, action.ship);
+			// Endless Sky never lets a ship target itself.
+			if(!flagship || (target && target == flagship))
+			{
+				Logger::Log("script: tick " + to_string(action.tick) + " target: FAIL (no flagship, or the flagship itself)",
+					Logger::Level::ERROR);
 				++failures;
+			}
 			else if(action.type == Action::Type::TARGET)
-				flagship->SetTargetShip(PlayerShip(player, action.ship));
+				flagship->SetTargetShip(target);
 			else
-				flagship->SetScanTargetShip(PlayerShip(player, action.ship));
+				flagship->SetScanTargetShip(target);
 		}
 		else if(action.type == Action::Type::SAVE)
 		{

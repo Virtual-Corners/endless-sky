@@ -196,7 +196,7 @@ rm -rf "${CONFIG}"
 CONFIG=$(new_config)
 echo "${CONFIG}/saves/Scan Pilot.txt" > "${CONFIG}/recent.txt"
 OUTPUT=$(run_server --rngseed 7 --tq-threads 1 --server-script "${HERE}/scan-target.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
-[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 17 passed, 0 failed" \
+[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 21 passed, 0 failed" \
   && pass "a separate scan target keeps its progress when the weapon target changes" \
   || fail "the scan-target script failed (${STATUS}): $(echo "${OUTPUT}" | grep -E "FAIL|rror" | head -n 6)"
 rm -rf "${CONFIG}"

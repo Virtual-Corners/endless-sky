@@ -1999,6 +1999,9 @@ void Ship::Place(Point position, Point velocity, Angle angle, bool isDeparting)
 	hyperspaceCount = 0;
 	forget = 1;
 	targetShip.reset();
+	// server-mode hook (spst): the scan target goes with the other targets.
+	scanTargetShip.reset();
+	hasScanTarget = false;
 	shipToAssist.reset();
 	explosionEffects.reset();
 	finalExplosions.reset();
@@ -3672,6 +3675,9 @@ void Ship::ClearTargetsAndOrders()
 {
 	commands.Clear();
 	firingCommands.Clear();
+	// server-mode hook (spst): clear the scan target first, so the next line
+	// clears scan progress as stock Endless Sky does.
+	SetScanTargetShip(nullptr);
 	SetTargetShip(shared_ptr<Ship>());
 	SetTargetStellar(nullptr);
 	SetTargetSystem(nullptr);
@@ -4561,7 +4567,11 @@ shared_ptr<Ship> Ship::GetTargetShip() const
 // server-mode hook (spst).
 shared_ptr<Ship> Ship::GetScanTargetShip() const
 {
-	return hasScanTarget ? scanTargetShip.lock() : targetShip.lock();
+	if(!hasScanTarget)
+		return targetShip.lock();
+	// A scan target in another system can't be scanned.
+	shared_ptr<Ship> ship = scanTargetShip.lock();
+	return ship && ship->GetSystem() == GetSystem() ? ship : nullptr;
 }
 
 
@@ -4569,7 +4579,10 @@ shared_ptr<Ship> Ship::GetScanTargetShip() const
 // server-mode hook (spst).
 void Ship::SetScanTargetShip(const shared_ptr<Ship> &ship)
 {
-	if(ship != GetScanTargetShip())
+	// Progress belongs to the ship being scanned: reset it when that changes,
+	// including when a scan target that's gone is cleared.
+	const shared_ptr<Ship> next = ship ? ship : targetShip.lock();
+	if(next != GetScanTargetShip() || (hasScanTarget && !GetScanTargetShip()))
 	{
 		cargoScan = 0.;
 		outfitScan = 0.;
