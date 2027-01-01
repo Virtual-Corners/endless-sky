@@ -254,10 +254,12 @@ bool PreferencesPanel::KeyDown(SDL_Keycode key, Uint16 mod, const Command &comma
 		selected = 0;
 		selectedItem.clear();
 	}
-	else if((key == 'x' || key == SDLK_DELETE) && (page == 'c'))
+	else if((key == 'x' || key == SDLK_DELETE) && (page == 'c' || page == 's'))
 	{
-		if(!zones[latest].Value().Has(Command::MENU))
+		if(page == 'c' && !zones[latest].Value().Has(Command::MENU))
 			Command::SetKey(zones[latest].Value(), 0);
+		else if(page == 's' && !hoverItem.empty())
+			Preferences::Reset(hoverItem);
 	}
 	else if(key == 'e' && page == 'c')
 		SelectProfile();
@@ -705,8 +707,8 @@ void PreferencesPanel::DrawSettings()
 		"\t",
 		"Performance",
 		Preferences::SHOW_PERFORMANCE_METRICS,
+		Preferences::LEVELS_OF_DETAIL,
 		Preferences::REDUCE_LARGE_GRAPHICS,
-		Preferences::DEFER_LOADING_IMAGES,
 		Preferences::SHIP_OUTLINES_SHOP,
 		Preferences::SHIP_OUTLINES_HUD,
 		"",
@@ -775,6 +777,7 @@ void PreferencesPanel::DrawSettings()
 		Preferences::DATE_FORMAT,
 		Preferences::DESTINATION_NOTIFICATION,
 		Preferences::SAVE_MSG_LOGS,
+		Preferences::ANNOUNCEMENT_POPUPS,
 #ifdef _WIN32
 		"\t",
 		"Windows Options",

@@ -356,6 +356,11 @@ interface "main menu"
 	button p "_Preferences..."
 		center -420 155
 		dimensions 120 30
+	sprite "ui/very wide button"
+		center -420 195
+	button a "_Announcements"
+		center -420 195
+		dimensions 120 30
 
 
 
@@ -638,6 +643,8 @@ interface "settings"
 		center -337 -180
 	sprite "ui/settings audio bar"
 		center 285 -82
+	sprite "ui/settings keys box"
+		center -350 102
 	sprite "ui/settings base panel"
 		center -1 -20
 	button c "_Controls"
@@ -659,6 +666,19 @@ interface "settings"
 		dimensions 90 30
 		color medium
 		hover bright
+	
+	label "Additional info"
+		from -275 34
+		align top right
+		color bright
+	fill
+		from -400 48 to -270 49
+		color medium
+	"wrapped label" "Press '_x' over a setting to reset it to its default value."
+		from -420 70 to -270 110
+		alignment right
+		color medium
+	
 	visible if "multiple settings pages"
 	sprite "ui/dialog cancel"
 		center -115 210
@@ -2593,17 +2613,11 @@ interface "hail panel"
 		center 250 115
 		dimensions 80 30
 
-	visible if "!show pay bribe"
 	active if "can bribe"
-	button b "Offer _Bribe"
+	"dynamic button" p "payment"
 		center 130 115
 		dimensions 140 30
-	visible if "show pay bribe"
-	active if "can pay bribe"
-	button b "Pay _Bribe"
-		center 130 115
-		dimensions 140 30
-		
+
 	visible if "show dominate"
 	active if "can dominate"
 	button t "Demand _Tribute"
@@ -2706,3 +2720,12 @@ interface "map: sales key"
 		color bright
 		dimensions 10 10
 		"orientation vector" 1 0
+
+
+interface "book panel"
+	value "sidebar width" 100
+	value "entry gap" 30
+	value "text padding" 10
+	value "line height" 25
+	value "logbook text width" 400
+	value "announcements text width" 600

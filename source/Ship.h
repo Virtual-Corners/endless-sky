@@ -34,7 +34,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "ship/ShipAttributeCache.h"
 #include "ShipEvent.h"
 #include "ShipJumpNavigation.h"
-#include "WeightedList.h"
+#include "data_structures/WeightedList.h"
 
 #include <array>
 #include <cstdint>
@@ -197,6 +197,10 @@ public:
 	// Save a full description of this ship, as currently configured.
 	void Save(DataWriter &out) const;
 
+	// Get the sprites referenced by this ship so that they can be loaded
+	// if they aren't already.
+	std::set<const Sprite *> WorldAssets() const;
+
 	const EsUuid &UUID() const noexcept;
 	// Explicitly set this ship's ID.
 	void SetUUID(const EsUuid &id) const;
@@ -284,7 +288,7 @@ public:
 	// object is given the government's default will be used.
 	const Phrase *GetHailPhrase() const;
 	void SetHailPhrase(const Phrase &phrase);
-	std::string GetHail(std::map<std::string, std::string> &&subs) const;
+	std::string GetHail() const;
 	bool CanSendHail(const PlayerInfo &player, bool allowUntranslated = false) const;
 
 	// Access the ship's AI cache, containing the range and expected AI behavior for this ship.
@@ -685,6 +689,30 @@ private:
 		int delay = 0;
 	};
 
+	// An outfit that triggers repairs to shield or hull, possibly with corresponding delays.
+	class RepairOutfit {
+	public:
+		RepairOutfit() = default;
+		RepairOutfit(double rate, const ResourceLevels &cost, int hitDelay, int longDelay)
+			: rate(rate), cost(cost), hitDelay(hitDelay), longDelay(longDelay) {}
+
+		void UpdateDelay(bool isLong);
+
+		// The rate at which this outfit repairs the ship, and the cost of those repairs.
+		double rate = 0.;
+		ResourceLevels cost;
+		// The delays until the repair outfit activates.
+		// hitDelay is triggered when the ship takes damage, and longDelay when
+		// shields are depleted (shield gen) or the ship is disabled (hull repair)
+		int hitDelay = 0;
+		int longDelay = 0;
+		// This is the amount of delay that this outfit presently has. It is decremented
+		// every frame that the ship tries to repair itself until reaching 0, at which
+		// point this outfit becomes eligible to contribute to repairs.
+		// All outfits of the same type share the same delay.
+		int currentDelay = 0;
+	};
+
 
 private:
 	// Various steps of Ship::Move:
@@ -734,6 +762,10 @@ private:
 	// Helper functions for jettisoning flotsam.
 	void JettisonOutfit(const Outfit *outfit, int count, bool wasAppeasing = false, PlayerInfo *player = nullptr);
 	void Jettison(const std::shared_ptr<Flotsam> &toJettison);
+
+	// Helper functions to update repair outfits.
+	void UpdateShieldRepairOutfit(const Outfit *outfit, bool erase = false);
+	void UpdateHullRepairOutfit(const Outfit *outfit, bool erase = false);
 
 
 private:
@@ -827,11 +859,11 @@ private:
 	std::vector<EnginePoint> steeringEnginePoints;
 	Armament armament;
 
-	// Delays for shield generation and hull repair.
-	int shieldDelay = 0;
-	int hullDelay = 0;
 	// Timer for a disabled ship to repair itself.
 	int disabledRecoveryCounter = 0;
+	// Repair and generation outfits equipped (and their delays).
+	std::map<const Outfit *, RepairOutfit> shieldRepairOutfits;
+	std::map<const Outfit *, RepairOutfit> hullRepairOutfits;
 	// Timer for a disabled ship to self destruct. When the ship is disabled,
 	// this becomes a positive value and is decremented each frame until reaching
 	// 0 and triggering the self destruct.
