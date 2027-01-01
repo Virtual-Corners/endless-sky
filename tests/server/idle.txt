@@ -1,0 +1,5 @@
+# An idle flight for load measurements (memm): take off from Earth and drift
+# in Sol. Run with --server-ticks and --server-tick-stats.
+script
+	at 30 key d
+	at 150 expect flying

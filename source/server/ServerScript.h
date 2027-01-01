@@ -19,11 +19,13 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
 class MainPanel;
 class PlayerInfo;
+class Ship;
 class UI;
 
 
@@ -57,9 +59,12 @@ public:
 private:
 	struct Action {
 		uint64_t tick = 0;
-		enum class Type { KEY, COMMAND, EXPECT, REPORT, SAVE, LAND_ON, TARGET, SCAN_TARGET } type = Type::KEY;
+		enum class Type { KEY, COMMAND, EXPECT, REPORT, SAVE, LAND_ON, TARGET, SCAN_TARGET, SPAWN } type = Type::KEY;
 		// For LAND_ON: the planet to make the flagship's landing target.
+		// For SPAWN: the fleet to place, its government, and how many copies.
 		std::string planet;
+		std::string government;
+		int count = 0;
 		// For TARGET and SCAN_TARGET: an index into the player's ships (0 is the
 		// flagship), or -1 for none.
 		int ship = -1;
@@ -88,4 +93,6 @@ private:
 	uint64_t lastTick = 0;
 	int failures = 0;
 	int passes = 0;
+	// Ships placed by spawn steps, to count how many are still flying.
+	std::vector<std::weak_ptr<Ship>> spawned;
 };

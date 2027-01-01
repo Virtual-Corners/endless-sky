@@ -1,0 +1,8 @@
+# The load-test tools (memm): spawn places fleets through Endless Sky's NPC
+# code, and --server-tick-stats reports per-tick times and memory.
+script
+	at 30 key d
+	at 150 expect flying
+	at 160 spawn Republic "Large Republic" 1
+	at 160 spawn Pirate "Large Northern Pirates" 1
+	at 170 expect spawned-alive-at-least 2

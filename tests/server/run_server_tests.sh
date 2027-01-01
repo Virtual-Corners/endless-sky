@@ -201,6 +201,18 @@ OUTPUT=$(run_server --rngseed 7 --tq-threads 1 --server-script "${HERE}/scan-tar
   || fail "the scan-target script failed (${STATUS}): $(echo "${OUTPUT}" | grep -E "FAIL|rror" | head -n 6)"
 rm -rf "${CONFIG}"
 
+# Test 13: the load-test tools. spawn places fleets, and --server-tick-stats
+# reports per-tick times and memory.
+CONFIG=$(new_config)
+OUTPUT=$(run_server --rngseed 7 --tq-threads 1 --server-script "${HERE}/spawn.txt" --server-ticks 360 --server-tick-stats \
+  --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 2 passed, 0 failed" \
+  && echo "${OUTPUT}" | grep -q "tick stats: 60 ticks after the first 300; wall ms mean" \
+  && echo "${OUTPUT}" | grep -q "memory: resident [0-9]* kB" \
+  && pass "spawned fleets fly, and tick stats and memory are reported" \
+  || fail "the spawn script or tick stats failed (${STATUS}): $(echo "${OUTPUT}" | grep -E "FAIL|rror|tick stats|memory" | head -n 6)"
+rm -rf "${CONFIG}"
+
 rm -rf "${MANIFEST_DIR}"
 
 exit ${FAILED}
