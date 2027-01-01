@@ -44,7 +44,7 @@ namespace ServerInput {
 	};
 	// BOARD, HAIL, and SCAN open screens (boarding, hailing, scan results) that
 	// a controller can't close until server mode surfaces panels, and AMMO is a
-	// main-panel key the engine never reads, so version 1 refuses all four.
+	// main-panel key the engine never reads, so the protocol refuses all four.
 	constexpr uint64_t VALID_BITS = ((uint64_t(1) << BIT_COUNT) - 1)
 		& ~(uint64_t(1) << BOARD) & ~(uint64_t(1) << HAIL) & ~(uint64_t(1) << SCAN) & ~(uint64_t(1) << AMMO);
 	// A bitmask with no update for this long counts as all keys released.

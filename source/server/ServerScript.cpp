@@ -182,6 +182,8 @@ bool ServerScript::Load(const filesystem::path &path, string &error)
 					return false;
 				}
 			}
+			else if(verb == "destroy-flagship" && node.Size() == 3)
+				action.type = Action::Type::DESTROY_FLAGSHIP;
 			else if(verb == "land-on" && node.Size() == 4)
 			{
 				action.type = Action::Type::LAND_ON;
@@ -299,6 +301,23 @@ void ServerScript::Step(uint64_t tick, UI &panels, MainPanel &mainPanel, const P
 				+ action.planet, placed ? Logger::Level::INFO : Logger::Level::ERROR);
 			if(!placed)
 				++failures;
+		}
+		else if(action.type == Action::Type::DESTROY_FLAGSHIP)
+		{
+			// For tests of what the controller sees when the pilot's ship is lost.
+			mainPanel.GetEngine().Wait();
+			const shared_ptr<Ship> flagship = Flagship(player);
+			if(flagship && !player.GetPlanet())
+			{
+				flagship->Destroy();
+				Logger::Log("script: tick " + to_string(action.tick) + " destroyed the flagship", Logger::Level::INFO);
+			}
+			else
+			{
+				Logger::Log("script: tick " + to_string(action.tick) + " destroy-flagship: FAIL (not in flight)",
+					Logger::Level::ERROR);
+				++failures;
+			}
 		}
 		else if(action.type == Action::Type::LAND_ON)
 		{

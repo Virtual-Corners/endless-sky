@@ -77,6 +77,7 @@ script
 	at 260 expect scan-target 2                # also: target <index|none>, cargo-scan-above <x>, cargo-scan-below <x>
 	at 270 spawn Pirate "Large Northern Pirates" 2   # load tests: place fleets through Endless Sky's NPC code
 	at 280 expect spawned-alive-at-least 5     # spawned ships not yet destroyed
+	at 300 destroy-flagship                    # protocol tests: lose the flagship in flight
 ```
 
 Keys are single characters or `return`, `escape`, `space`, `tab`, `up`, and `down`. They go through the open panels the way a keyboard's do, so a script drives Endless Sky's own planet, trading, spaceport, and conversation panels. Some panels set up state for their keys while drawing: the outfitter's and shipyard's catalog moves, and the trading panel's outfit selling and storing. Those keys do nothing headless. Server mode sends no mouse input.
