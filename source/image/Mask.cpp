@@ -310,6 +310,17 @@ void Mask::Create(const ImageBuffer &image, int frame, const string &fileName)
 
 
 
+// server-mode hook: rebuild a mask from outlines precomputed by Create().
+void Mask::SetOutlines(vector<vector<Point>> newOutlines)
+{
+	outlines = std::move(newOutlines);
+	radius = 0.;
+	for(const auto &outline : outlines)
+		radius = max(radius, ComputeRadius(outline));
+}
+
+
+
 // Check whether a mask was successfully generated from the image.
 bool Mask::IsLoaded() const
 {

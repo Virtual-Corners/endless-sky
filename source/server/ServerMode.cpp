@@ -22,12 +22,17 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../GameData.h"
 #include "../Logger.h"
 #include "../MainPanel.h"
+#include "../image/MaskManager.h"
 #include "../PilotProfile.h"
 #include "../PlayerInfo.h"
 #include "../PluginManager.h"
 #include "../Preferences.h"
 #include "../Screen.h"
+#include "ServerBuildId.h"
 #include "ServerScript.h"
+#include "../image/SpriteLoadManager.h"
+#include "SpriteManifest.h"
+#include "../image/SpriteSet.h"
 #include "../TaskQueue.h"
 #include "TickClock.h"
 #include "../UI.h"
@@ -36,6 +41,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include <csignal>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <future>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -52,6 +59,7 @@ namespace {
 	constexpr int VIEW_HEIGHT = 1080;
 
 	volatile sig_atomic_t stopRequested = 0;
+	bool isRunning = false;
 
 	void RequestStop(int)
 	{
@@ -64,6 +72,14 @@ namespace {
 		uint64_t maxTicks = 0;
 		// A scripted input file for tests, if any.
 		string script;
+		// The sprite manifest to load; defaults to the one in the resources.
+		filesystem::path manifest;
+		// Write or check a sprite manifest instead of running.
+		filesystem::path writeManifest;
+		filesystem::path checkManifest;
+		// Load images the way the windowed game does, instead of the manifest.
+		// Used to check that the manifest gives the same results.
+		bool loadImages = false;
 	};
 
 
@@ -87,6 +103,29 @@ namespace {
 	}
 
 
+	string FileArgument(const char *flag, const char *text)
+	{
+		if(!text || !*text)
+			throw runtime_error(string(flag) + " needs a file.");
+		return text;
+	}
+
+
+	// Load game data and decode every image without uploading it, as the
+	// windowed game's integration tests do, so sprite data matches single-player.
+	void LoadWithImages(TaskQueue &queue, PlayerInfo &player)
+	{
+		shared_future<void> data = GameData::BeginLoad(queue, player, false, false, true);
+		while(!GameData::IsLoaded())
+		{
+			queue.ProcessSyncTasks();
+			this_thread::sleep_for(chrono::milliseconds(1));
+		}
+		data.wait();
+		queue.FinishAllTasks();
+	}
+
+
 	Options ParseOptions(const char *const *argv)
 	{
 		Options options;
@@ -95,12 +134,18 @@ namespace {
 			if(!strcmp(*it, "--server-ticks"))
 				options.maxTicks = ParseCount("--server-ticks", *++it);
 			else if(!strcmp(*it, "--server-script"))
-			{
-				if(!it[1])
-					throw runtime_error("--server-script needs a file.");
-				options.script = *++it;
-			}
+				options.script = FileArgument("--server-script", *++it);
+			else if(!strcmp(*it, "--server-manifest"))
+				options.manifest = FileArgument("--server-manifest", *++it);
+			else if(!strcmp(*it, "--server-write-manifest"))
+				options.writeManifest = FileArgument("--server-write-manifest", *++it);
+			else if(!strcmp(*it, "--server-check-manifest"))
+				options.checkManifest = FileArgument("--server-check-manifest", *++it);
+			else if(!strcmp(*it, "--server-load-images"))
+				options.loadImages = true;
 		}
+		if(options.manifest.empty())
+			options.manifest = Files::Resources() / "sprite-manifest.txt";
 		return options;
 	}
 
@@ -128,6 +173,13 @@ namespace {
 
 
 
+bool ServerMode::IsRunning()
+{
+	return isRunning;
+}
+
+
+
 bool ServerMode::IsRequested(const char *const *argv)
 {
 	for(const char *const *it = argv + 1; *it; ++it)
@@ -141,6 +193,7 @@ bool ServerMode::IsRequested(const char *const *argv)
 int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 {
 	Logger::Session logSession{false};
+	isRunning = true;
 
 	signal(SIGTERM, RequestStop);
 	signal(SIGINT, RequestStop);
@@ -152,14 +205,56 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		Preferences::Load();
 		PluginManager::LoadSettings();
 
-		// Load game data only: no sprites for drawing, no music, and nothing is
-		// ever uploaded to a GPU.
 		TaskQueue queue;
-		GameData::BeginLoad(queue, player, true, false, true).wait();
-		// Errors from the loading threads arrive as synchronous tasks; handle
-		// them before building the game state.
-		queue.FinishAllTasks();
-		GameData::FinishLoading();
+		if(!options.writeManifest.empty() || !options.checkManifest.empty())
+		{
+			// The manifest is read from the image files directly; only the list
+			// of sources needs loading.
+			GameData::BeginLoad(queue, player, true, false, true).wait();
+			queue.FinishAllTasks();
+			string message;
+			if(!options.writeManifest.empty())
+			{
+				if(!SpriteManifest::Write(options.writeManifest, message))
+				{
+					Log("can't write the sprite manifest: " + message, Logger::Level::ERROR);
+					return 1;
+				}
+				Log("wrote the sprite manifest for build " + string(ServerBuildId()) + " to "
+					+ options.writeManifest.string() + ".");
+				return 0;
+			}
+			if(!options.checkManifest.empty())
+			{
+				const bool matches = SpriteManifest::Compare(options.checkManifest, message);
+				Log("sprite manifest check: " + message, matches ? Logger::Level::INFO : Logger::Level::ERROR);
+				return matches ? 0 : 1;
+			}
+		}
+		if(options.loadImages)
+		{
+			LoadWithImages(queue, player);
+			GameData::FinishLoading();
+			Log("loaded images instead of the sprite manifest.");
+		}
+		else
+		{
+			// Load game data only: no sprites for drawing, no music, and nothing is
+			// ever uploaded to a GPU. Sprite sizes and masks come from the manifest.
+			GameData::BeginLoad(queue, player, true, false, true).wait();
+			// Errors from the loading threads arrive as synchronous tasks; handle
+			// them before building the game state.
+			queue.FinishAllTasks();
+			GameData::FinishLoading();
+			string error;
+			if(!SpriteManifest::Load(options.manifest, error))
+			{
+				Log(error, Logger::Level::ERROR);
+				return 1;
+			}
+		}
+		// Create the scaled collision masks the game data asked for.
+		GameData::GetMaskManager().ScaleMasks();
 
 		DataFile globalConditions(Files::Config() / "global conditions.txt");
 		for(const DataNode &node : globalConditions)
@@ -199,6 +294,8 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		while(!stopRequested && !gamePanels.IsDone())
 		{
 			queue.ProcessSyncTasks();
+			// Sprites the game loads on demand (only when images are loaded).
+			SpriteLoadManager::LoadingQueue().ProcessSyncTasks();
 			if(!options.script.empty())
 				script.Step(clock.Ticks(), gamePanels, *mainPanel, player);
 			gamePanels.StepAll();

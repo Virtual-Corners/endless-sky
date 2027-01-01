@@ -1,0 +1,8 @@
+# Take off, then land again with Endless Sky's land command. Landing reads each
+# planet's sprite size, so this only passes when sprite data matches single-player.
+script
+	at 60 key d
+	at 120 expect flying
+	at 130 command "Land on planet / station" 1
+	at 1500 expect landed
+	at 1500 expect planet Earth

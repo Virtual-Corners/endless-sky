@@ -531,5 +531,17 @@ target_sources(EndlessSkyLib PRIVATE
 	server/ServerScript.cpp
 	server/ServerScript.h
 	server/TickClock.cpp
+	server/ServerBuildId.cpp
+	server/ServerBuildId.h
+	server/SpriteManifest.cpp
+	server/SpriteManifest.h
 	server/TickClock.h
 )
+# server-mode hook: stamp the server build ID, used to match the sprite manifest to its build.
+add_custom_target(ServerBuildId
+	COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+		-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/generated/ServerBuildIdValue.h
+		-P ${CMAKE_CURRENT_SOURCE_DIR}/server/ServerBuildId.cmake
+	BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated/ServerBuildIdValue.h)
+add_dependencies(EndlessSkyLib ServerBuildId)
+target_include_directories(EndlessSkyLib PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)

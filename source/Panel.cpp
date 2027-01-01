@@ -24,6 +24,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "Point.h"
 #include "Preferences.h"
 #include "Screen.h"
+#include "server/ServerMode.h"
 #include "image/Sprite.h"
 #include "shader/SpriteShader.h"
 #include "text/Substitutor.h"
@@ -415,6 +416,10 @@ bool Panel::DoKey(SDL_Keycode key, Uint16 mod)
 
 bool Panel::DoHelp(const string &name, const PlayerInfo &player, bool force) const
 {
+	// server-mode hook: help dialogs are UI tutorials; server mode never opens them.
+	if(ServerMode::IsRunning())
+		return false;
+
 	string help = "help: " + name;
 	if(!force && Preferences::HelpShown(help))
 		return false;

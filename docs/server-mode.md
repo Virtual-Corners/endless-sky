@@ -5,18 +5,35 @@ Server mode runs one pilot's universe headless: no window, no OpenGL context, no
 ## Running it
 
 ```
-endless-sky --server --config <config dir> [--resources <resources dir>] [--server-ticks N] [--server-script <file>] [--tq-threads N]
+endless-sky --server --config <config dir> [--resources <resources dir>] [--server-manifest <file>]
+            [--server-ticks N] [--server-script <file>] [--tq-threads N]
+endless-sky --server --config <config dir> --server-write-manifest <file>
+endless-sky --server --config <config dir> --server-check-manifest <file>
 ```
 
 - `--server` starts server mode instead of the windowed game.
 - `--config` is the pilot's own config directory. Server mode loads the pilot named in its `recent.txt`, exactly as the game's "Enter Ship" does, and exits with an error if there is none. Each running server should get its own config directory.
 - `--server-ticks N` stops after N ticks. Tests and measurements use it.
 - `--server-script <file>` runs a scripted input file for tests (see below). Without `--server-ticks`, server mode stops once the script's last step has run, and exits 1 if any expectation failed.
+- `--server-manifest <file>` is the sprite manifest to load (default: `sprite-manifest.txt` in the resources directory). See below.
+- `--server-write-manifest <file>` and `--server-check-manifest <file>` write or check the sprite manifest from the images, then exit.
+- `--server-load-images` loads images the single-player way instead of the manifest. Parity tests use it.
 - `--tq-threads N` caps Endless Sky's worker pool, as in the normal game.
 
 Server mode steps the simulation at a fixed 60 ticks per second, Endless Sky's normal frame rate, so ship physics match single-player. A tick that overruns is never dropped: the next tick starts at once and the schedule restarts from there, so the simulation runs late instead of skipping time. Overruns are logged at most once a second with the worst lateness. `SIGTERM` and `SIGINT` stop the loop cleanly, and the pilot is saved if landed, following Endless Sky's rule that the game saves only while landed.
 
-Server mode loads game data with `GameData::BeginLoad`'s `onlyLoadData` and `preventUpload` set. It never calls `GameWindow::Init`, so SDL's video subsystem is never started.
+Server mode loads game data with `GameData::BeginLoad`'s `onlyLoadData` and `preventUpload` set. It never calls `GameWindow::Init`, so SDL's video subsystem is never started. Help dialogs never open in server mode, since they're UI tutorials that would stop the simulation.
+
+## Sprite manifest
+
+A data-only load leaves every sprite at zero size, but planet radii, landing, animation, optical tracking, and collisions all read sprite size, frames, area, and collision masks. The sprite manifest carries that data, so server mode never loads an image:
+
+- `--server-write-manifest` reads every sprite's 1x frames from the image files with the game's own decoding (`ImageBuffer::Read`). It records width, height, and frame count. For masked sprites (`ship/` and `asteroid/`), it also records the area (non-transparent pixels, averaged over frames) and the collision-mask outlines of every frame, traced by the game's own `Mask::Create`.
+- The manifest is stamped with the server build ID: the git commit, or `ES_SERVER_BUILD_ID` when set. Server mode refuses to start with "sprite manifest doesn't match this build" if the IDs differ, or if the manifest is missing.
+- `--server-check-manifest` re-reads the images and fails on any difference. It also rebuilds every mask from the manifest and checks that it collides exactly like the traced mask, on rays through and around it (this includes animated sprites).
+- `utils/server/server.Dockerfile` builds the game, runs the tests, writes and checks the manifest, and packs it into a runtime image with the binary and `data/` but no images, sounds, or shaders. A mismatch fails the image build.
+
+One known difference from single-player is deliberate. Upstream computes a deferred sprite's area (used by optical tracking) from a buffer whose pixels were never read, so single-player's value for ships and asteroids is effectively arbitrary. The manifest records the intended value: the counted pixels.
 
 ## Building
 
@@ -42,7 +59,7 @@ script
 	at 200 expect moving                       # landed, flying, moving, faster-than <speed>, stopped, planet <name>, system <name>
 ```
 
-`tests/server/flight.txt` takes off from Earth, thrusts, and stops.
+`tests/server/flight.txt` takes off from Earth, thrusts, and stops. `tests/server/landing.txt` takes off and lands again. The smoke tests run it twice, with the manifest and with images loaded the single-player way, and both must land on Earth.
 
 ## Rules for changes to Endless Sky's own files
 

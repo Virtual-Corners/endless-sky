@@ -29,8 +29,24 @@ unset DISPLAY WAYLAND_DISPLAY
 export SDL_VIDEODRIVER=none-available
 
 # Every run is bounded so a hang fails instead of stalling CI.
+run_raw() {
+	timeout --kill-after=5s 300s "${EXECUTABLE}" --server --resources "${RESOURCES}" "$@"
+}
+
+# The sprite manifest for this build, written once from the images.
+MANIFEST_DIR=$(mktemp -d)
+MANIFEST="${MANIFEST_DIR}/sprite-manifest.txt"
+CONFIG=$(new_config)
+OUTPUT=$(run_raw --server-write-manifest "${MANIFEST}" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+rm -rf "${CONFIG}"
+if [ "${STATUS}" -ne 0 ] || [ ! -s "${MANIFEST}" ]; then
+	echo "FAIL: could not write the sprite manifest (${STATUS}): ${OUTPUT}"
+	exit 1
+fi
+pass "wrote the sprite manifest ($(grep -c '^sprite' "${MANIFEST}") sprites, $(grep -c '^mask' "${MANIFEST}") mask frames, $(du -h "${MANIFEST}" | cut -f1))"
+
 run_server() {
-	timeout --kill-after=5s 120s "${EXECUTABLE}" --server --resources "${RESOURCES}" "$@"
+	run_raw --server-manifest "${MANIFEST}" "$@"
 }
 
 # Test 1: 600 ticks at 60 ticks per second take about ten seconds and exit 0.
@@ -75,6 +91,9 @@ OUTPUT=$(run_server --server-script "${HERE}/flight.txt" --config "${CONFIG}" 2>
 [ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 7 passed, 0 failed" \
 	&& pass "took off, flew, and stopped under server mode" \
 	|| fail "flight script failed (${STATUS}): ${OUTPUT}"
+echo "${OUTPUT}" | grep -q "no collision masks\|collision mask not found" \
+	&& fail "sprites were missing collision masks in flight" \
+	|| pass "every sprite in flight had its collision masks"
 rm -rf "${CONFIG}"
 
 # Test 5: a script stopped before its last step fails instead of passing.
@@ -84,5 +103,41 @@ OUTPUT=$(run_server --server-script "${HERE}/flight.txt" --server-ticks 100 --co
 	&& pass "a truncated script fails" \
 	|| fail "a truncated script didn't fail (${STATUS}): ${OUTPUT}"
 rm -rf "${CONFIG}"
+
+# Test 6: the manifest matches the images exactly, and masks rebuilt from it
+# collide exactly like masks traced from the images (including animated sprites).
+CONFIG=$(new_config)
+OUTPUT=$(run_raw --server-check-manifest "${MANIFEST}" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "^0 difference(s)" \
+	&& pass "manifest matches the images: $(echo "${OUTPUT}" | grep -o 'Probed.*' | tr '\n' ' ')" \
+	|| fail "manifest check failed (${STATUS}): ${OUTPUT}"
+rm -rf "${CONFIG}"
+
+# Test 7: a manifest from another build, or no manifest, is refused with a clear error.
+sed '2s/.*/build\tsome-other-build/' "${MANIFEST}" > "${MANIFEST_DIR}/other.txt"
+CONFIG=$(new_config)
+OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/other.txt" --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "sprite manifest doesn't match this build" \
+	&& pass "a manifest from another build is refused" \
+	|| fail "expected a build mismatch refusal, got ${STATUS}: ${OUTPUT}"
+OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/missing.txt" --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 1 ] && pass "a missing manifest is refused" || fail "a missing manifest was accepted: ${OUTPUT}"
+rm -rf "${CONFIG}"
+
+# Test 8: landing parity. The same landing script passes with the manifest and
+# with images loaded the single-player way.
+for MODE in manifest images; do
+	CONFIG=$(new_config)
+	if [ "${MODE}" = manifest ]; then
+		OUTPUT=$(run_server --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+	else
+		OUTPUT=$(run_raw --server-load-images --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+	fi
+	[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 3 passed, 0 failed" \
+		&& pass "landed on Earth with ${MODE}" \
+		|| fail "landing with ${MODE} failed (${STATUS}): ${OUTPUT}"
+	rm -rf "${CONFIG}"
+done
+rm -rf "${MANIFEST_DIR}"
 
 exit ${FAILED}

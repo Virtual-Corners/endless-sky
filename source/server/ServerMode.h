@@ -27,4 +27,7 @@ namespace ServerMode {
 	bool IsRequested(const char *const *argv);
 	// Run server mode until it is told to stop. Returns the process exit code.
 	int Run(const char *const *argv, PlayerInfo &player);
+	// Whether this process is running server mode. Hooks in Endless Sky's own
+	// code use this to skip UI-only behavior, such as help dialogs.
+	bool IsRunning();
 }
