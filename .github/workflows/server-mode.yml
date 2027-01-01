@@ -37,6 +37,7 @@ jobs:
     # and run one second of simulation.
     - name: Run the image for 60 ticks
       run: |
+        set -o pipefail
         docker run --rm -v "$PWD/tests/server/config:/config-template:ro" --entrypoint /bin/sh \
           endless-sky-server -c '
           set -e
@@ -68,3 +69,39 @@ jobs:
         ninja -C /build;
         /build/tests/endless-sky-tests;
         bash /src/tests/server/run_server_tests.sh /build/endless-sky /src'
+
+  # Endless Sky's own unit and integration suites, on every pull request.
+  # Upstream's CI runs them only when its path filters match, which skips
+  # pull requests that change only server-mode files. Steps copied from
+  # upstream's Ubuntu job (24.04, GL, SDL2), without its ccache and benchmarks.
+  es-suites:
+    name: Endless Sky suites (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        show-progress: false
+    - name: Install development dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libxmu-dev libxi-dev libgl-dev libglu1-mesa-dev libgles2-mesa-dev libminizip-dev libwayland-dev libxkbcommon-dev libegl1-mesa-dev libosmesa6 mesa-utils libglvnd-dev x11-utils catch2 libltdl-dev autoconf autoconf-archive automake libtool
+    - name: Disable VM sound card
+      run: |
+        sudo sh -c 'echo "pcm.!default { type plug slave.pcm \"null\" }"  >> /etc/asound.conf'
+    - name: Setup vcpkg cache
+      uses: TAServers/vcpkg-cache@v3
+      id: vcpkg-cache
+      with:
+        token: ${{ secrets.GITHUB_TOKEN }}
+    - uses: lukka/get-cmake@v4.2.3
+    - uses: lukka/run-vcpkg@v11
+      with:
+        vcpkgGitCommitId: '89dc8be6dbcf18482a5a1bf86a2f4615c939b0fb'
+    - name: Build and run the unit and integration suites
+      run: |
+        cmake --preset linux-ci -DES_USE_SDL3=OFF
+        cmake --build build --preset linux-ci
+        ctest --preset linux-ci
+      env:
+        VCPKG_BINARY_SOURCES: "clear;files,${{ steps.vcpkg-cache.outputs.path }},readwrite"

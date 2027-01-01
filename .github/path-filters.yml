@@ -62,11 +62,6 @@ ci_config:
   - '.github/workflows/ci.yml'
   - '.github/path-filters.yml'
   - '.github/workflows/compute-changes.yml'
-  # server-mode hook: changes to server mode's CI, build images, or tests also
-  # run Endless Sky's own unit and integration suites.
-  - '.github/workflows/server-mode.yml'
-  - 'utils/server/**'
-  - 'tests/server/**'
 
 projects_check_config:
   - '.github/workflows/projects_check.yml'
