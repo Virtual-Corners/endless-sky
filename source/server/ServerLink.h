@@ -55,8 +55,7 @@ public:
 	// goes on. Returns CLOSED if stopRequested() turns true while waiting.
 	Status Connect(std::chrono::seconds timeout, const std::string &token, uint64_t tick,
 		const std::function<bool()> &stopRequested, std::string &error);
-	// Handle everything the controller has sent, and (once authenticated) refuse
-	// extra connections.
+	// Handle everything the controller has sent.
 	Status Poll(uint64_t tick, std::string &error);
 	// Send this tick's state if it's due, and flush what's pending.
 	Status SendState(uint64_t tick, const PlayerInfo &player, const Engine &engine, std::string &error);
@@ -70,7 +69,6 @@ private:
 	Status Handle(uint8_t type, const std::string &body, uint64_t tick, std::string &error);
 	Status Send(const std::string &frame, std::string &error);
 	Status Flush(std::string &error);
-	void RefuseExtraConnections();
 	void Close();
 
 

@@ -71,11 +71,11 @@ uint32_t ServerState::SpriteId(const Sprite *sprite, vector<string> &frames)
 
 
 
-void ServerState::AddObject(string &objects, uint16_t &count, uint32_t id, Kind kind, const Body &body,
+bool ServerState::AddObject(string &objects, uint16_t &count, uint32_t id, Kind kind, const Body &body,
 	vector<string> &frames)
 {
 	if(count == numeric_limits<uint16_t>::max())
-		return;
+		return false;
 	++count;
 	Protocol::Writer object(Protocol::Type::SNAPSHOT);
 	object.U32(id).U8(static_cast<uint8_t>(kind)).U32(SpriteId(body.GetSprite(), frames))
@@ -83,6 +83,7 @@ void ServerState::AddObject(string &objects, uint16_t &count, uint32_t id, Kind 
 		.F32(body.Velocity().X()).F32(body.Velocity().Y())
 		.F32(body.Facing().Degrees());
 	objects += object.Payload();
+	return true;
 }
 
 
@@ -118,14 +119,22 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 	{
 		// Ships in this system: the flagship, escorts, and everyone else. Fully
 		// cloaked ships that aren't the pilot's are hidden, as on screen.
+		// The flagship goes first, so a full snapshot always has it, and only
+		// ships actually sent can be named as the flagship or the target.
 		map<const Ship *, uint32_t> shipIds;
+		vector<shared_ptr<Ship>> ordered;
 		for(const shared_ptr<Ship> &ship : engine.ships)
+			if(ship.get() == flagship)
+				ordered.insert(ordered.begin(), ship);
+			else
+				ordered.push_back(ship);
+		for(const shared_ptr<Ship> &ship : ordered)
 		{
 			if(ship->GetSystem() != system || (ship->IsCloaked() && !ship->IsYours()))
 				continue;
 			const uint32_t id = SharedId(ship);
-			shipIds[ship.get()] = id;
-			AddObject(objects, count, id, Kind::SHIP, *ship, frames);
+			if(AddObject(objects, count, id, Kind::SHIP, *ship, frames))
+				shipIds[ship.get()] = id;
 		}
 		auto it = shipIds.find(flagship);
 		flagshipId = it == shipIds.end() ? 0 : it->second;

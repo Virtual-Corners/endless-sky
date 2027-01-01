@@ -142,6 +142,17 @@ TEST_CASE( "AUTH fields are range-checked", "[protocol]" ) {
 		CHECK_FALSE( Protocol::ParseAuth(full.substr(0, length), auth, error) );
 }
 
+TEST_CASE( "Long strings are cut at a UTF-8 character boundary", "[protocol]" ) {
+	// 65534 ASCII bytes, then a two-byte character that would straddle the limit.
+	const std::string text = std::string(65534, 'a') + "\xC3\xA9";
+	const std::string frame = Protocol::Writer(Protocol::Type::SYSTEM).Str(text).Finish();
+	const std::string body = frame.substr(5);
+	Protocol::Reader reader(body);
+	std::string read;
+	REQUIRE( reader.Str(read, 65535) );
+	CHECK( read == std::string(65534, 'a') );
+}
+
 TEST_CASE( "Tokens compare exactly", "[protocol]" ) {
 	CHECK( Protocol::TokensMatch("0123456789abcdef", "0123456789abcdef") );
 	CHECK_FALSE( Protocol::TokensMatch("0123456789abcdef", "0123456789abcdeF") );

@@ -43,6 +43,10 @@ namespace {
 	constexpr size_t READ_BUDGET = 64 << 10;
 
 
+	// Give up on delivering a final ERROR after this long.
+	constexpr chrono::seconds FAIL_DEADLINE(1);
+
+#ifndef _WIN32
 	// Make a socket non-blocking and close-on-exec (portable: no accept4).
 	bool Prepare(int socket)
 	{
@@ -56,6 +60,7 @@ namespace {
 #else
 	// Server mode ignores SIGPIPE where there's no MSG_NOSIGNAL (macOS).
 	constexpr int SEND_FLAGS = 0;
+#endif
 #endif
 
 #ifdef ES_SERVER_PROTOCOL_DEBUG
@@ -93,7 +98,6 @@ void ServerLink::SetDebug(bool) {}
 ServerLink::Status ServerLink::Handle(uint8_t, const string &, uint64_t, string &) { return Status::CLOSED; }
 ServerLink::Status ServerLink::Send(const string &, string &) { return Status::CLOSED; }
 ServerLink::Status ServerLink::Flush(string &) { return Status::CLOSED; }
-void ServerLink::RefuseExtraConnections() {}
 void ServerLink::Close() {}
 #else
 
@@ -164,6 +168,13 @@ ServerLink::Status ServerLink::Connect(chrono::seconds timeout, const string &ex
 				controller = accept(listener, nullptr, nullptr);
 				if(controller >= 0 && !Prepare(controller))
 					Close();
+				else if(controller < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR
+						&& errno != ECONNABORTED)
+				{
+					// Out of descriptors, say: retrying would only spin.
+					error = "can't accept a connection";
+					return Status::PROTOCOL_ERROR;
+				}
 			}
 		}
 		const int yes = 1;
@@ -192,6 +203,8 @@ ServerLink::Status ServerLink::Connect(chrono::seconds timeout, const string &ex
 			poll(&waiting, 1, static_cast<int>(min<int64_t>(left.count(), 200)));
 			status = Poll(tick, error);
 		}
+		if(status == Status::CLOSED && authenticated)
+			error = "the controller disconnected right after authenticating";
 		if(status != Status::CLOSED || authenticated)
 			return status;
 		// A connection that closed cleanly before authenticating (a port probe,
@@ -207,10 +220,6 @@ ServerLink::Status ServerLink::Connect(chrono::seconds timeout, const string &ex
 
 ServerLink::Status ServerLink::Poll(uint64_t tick, string &error)
 {
-	// Before AUTH, other connections wait in the backlog: the one being handled
-	// may turn out to be a probe, and the controller may be next in line.
-	if(authenticated)
-		RefuseExtraConnections();
 	// Read in chunks, handling complete frames after each one, so the input
 	// buffer never holds much more than one frame and a bad length is caught
 	// as soon as it arrives.
@@ -300,6 +309,10 @@ ServerLink::Status ServerLink::Handle(uint8_t type, const string &body, uint64_t
 				return Status::PROTOCOL_ERROR;
 			}
 			authenticated = true;
+			// No other connection is ever accepted now, so stop listening: the
+			// system refuses further connections without any work here.
+			close(listener);
+			listener = -1;
 			interval = auth.interval;
 			return Send(Protocol::Writer(Protocol::Type::READY).U64(tick).Finish(), error);
 		}
@@ -346,19 +359,30 @@ void ServerLink::Fail(const string &message)
 	// The message never contains the token: it's built from fixed text.
 	if(Send(Protocol::Writer(Protocol::Type::ERROR).Str(message).Finish(), ignored) == Status::OK)
 	{
-		// One short, blocking attempt to deliver it.
-		int flags = fcntl(controller, F_GETFL);
-		fcntl(controller, F_SETFL, flags & ~O_NONBLOCK);
-		timeval limit{1, 0};
-		setsockopt(controller, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
-		setsockopt(controller, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
-		Flush(ignored);
+		// Deliver it within one overall deadline, however the peer behaves.
+		const auto deadline = chrono::steady_clock::now() + FAIL_DEADLINE;
+		auto remaining = [&deadline]() {
+			return static_cast<int>(max<int64_t>(0, chrono::duration_cast<chrono::milliseconds>(
+				deadline - chrono::steady_clock::now()).count()));
+		};
+		while(!outgoing.empty() && remaining() > 0 && Flush(ignored) == Status::OK && !outgoing.empty())
+		{
+			pollfd writable{controller, POLLOUT, 0};
+			poll(&writable, 1, remaining());
+		}
 		// Closing with unread input would reset the connection and could drop
-		// the ERROR: end our side, then drain briefly before closing.
+		// the ERROR: end our side, then drain until the peer closes or time runs out.
 		shutdown(controller, SHUT_WR);
 		char buffer[4096];
-		for(int i = 0; i < 64 && recv(controller, buffer, sizeof(buffer), 0) > 0; ++i)
-			continue;
+		while(remaining() > 0)
+		{
+			pollfd readable{controller, POLLIN, 0};
+			if(poll(&readable, 1, remaining()) <= 0)
+				break;
+			const ssize_t count = recv(controller, buffer, sizeof(buffer), 0);
+			if(count == 0 || (count < 0 && errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK))
+				break;
+		}
 	}
 	Close();
 }
@@ -410,19 +434,6 @@ ServerLink::Status ServerLink::Flush(string &error)
 	}
 	outgoing.erase(0, sent);
 	return Status::OK;
-}
-
-
-
-void ServerLink::RefuseExtraConnections()
-{
-	while(true)
-	{
-		const int extra = accept(listener, nullptr, nullptr);
-		if(extra < 0)
-			return;
-		close(extra);
-	}
 }
 
 

@@ -56,7 +56,8 @@ namespace Protocol {
 		Writer &U32(uint32_t value);
 		Writer &U64(uint64_t value);
 		Writer &F32(float value);
-		// A u16 byte length, then the bytes. Longer strings are cut at 65535 bytes.
+		// A u16 byte length, then the bytes. Longer strings are cut to at most
+		// 65535 bytes, at a UTF-8 character boundary.
 		Writer &Str(const std::string &value);
 		// Bytes already encoded, such as another writer's Payload().
 		Writer &Raw(const std::string &value);
@@ -76,6 +77,8 @@ namespace Protocol {
 	class Reader {
 	public:
 		explicit Reader(const std::string &body);
+		// The reader keeps a reference to the body, so it can't take a temporary.
+		explicit Reader(const std::string &&body) = delete;
 
 		bool U8(uint8_t &value);
 		bool U16(uint16_t &value);

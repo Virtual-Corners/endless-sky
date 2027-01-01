@@ -58,7 +58,8 @@ private:
 	template<class T>
 	uint32_t SharedId(const std::shared_ptr<T> &object);
 	uint32_t SpriteId(const Sprite *sprite, std::vector<std::string> &frames);
-	void AddObject(std::string &objects, uint16_t &count, uint32_t id, Kind kind, const Body &body,
+	// Add an object to the snapshot, unless it's full. Returns whether it was added.
+	bool AddObject(std::string &objects, uint16_t &count, uint32_t id, Kind kind, const Body &body,
 		std::vector<std::string> &frames);
 
 

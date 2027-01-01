@@ -85,7 +85,11 @@ Protocol::Writer &Protocol::Writer::F32(float value)
 
 Protocol::Writer &Protocol::Writer::Str(const string &value)
 {
-	const size_t length = min<size_t>(value.size(), numeric_limits<uint16_t>::max());
+	size_t length = min<size_t>(value.size(), numeric_limits<uint16_t>::max());
+	// Never cut a UTF-8 character in half: back up past continuation bytes.
+	if(length < value.size())
+		while(length && (static_cast<unsigned char>(value[length]) & 0xC0) == 0x80)
+			--length;
 	U16(static_cast<uint16_t>(length));
 	bytes.append(value, 0, length);
 	return *this;

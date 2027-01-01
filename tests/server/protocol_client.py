@@ -197,14 +197,13 @@ def scenario_stream():
             return
         result(True, "AUTH with the right token gets READY")
 
-        # A second controller is turned away while the first is attached.
-        extra = socket.create_connection(("127.0.0.1", server.port), timeout=5)
+        # Once the controller is attached, server mode stops listening.
         try:
-            second = extra.recv(1)
-            result(second == b"", "a second connection is closed at once")
-        except (ConnectionResetError, socket.timeout) as error:
-            result(isinstance(error, ConnectionResetError), "a second connection is closed at once")
-        extra.close()
+            extra = socket.create_connection(("127.0.0.1", server.port), timeout=5)
+            extra.close()
+            result(False, "a second connection is refused")
+        except ConnectionRefusedError:
+            result(True, "a second connection is refused")
 
         sock.sendall(frame(PING, struct.pack("<I", 424242)))
         sprites, systems, snapshots, pong = {}, [], [], None
