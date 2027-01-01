@@ -224,9 +224,11 @@ void ServerScript::Step(uint64_t tick, UI &panels, MainPanel &mainPanel, const P
 			const shared_ptr<Ship> flagship = Flagship(player);
 			const shared_ptr<Ship> target = PlayerShip(player, action.ship);
 			// Endless Sky never lets a ship target itself.
-			if(!flagship || (target && target == flagship))
+			if(!flagship || (target && target == flagship) || (action.ship >= 0 && !target))
 			{
-				Logger::Log("script: tick " + to_string(action.tick) + " target: FAIL (no flagship, or the flagship itself)",
+				const string step = (action.type == Action::Type::TARGET ? "target" : "scan-target");
+				Logger::Log("script: tick " + to_string(action.tick) + " " + step
+					+ ": FAIL (no flagship, no such ship, or the flagship itself)",
 					Logger::Level::ERROR);
 				++failures;
 			}
