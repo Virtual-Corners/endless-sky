@@ -107,6 +107,8 @@ namespace Protocol {
 		// Take the next complete frame, if any. After an error the stream is
 		// unusable and every later call returns ERROR.
 		Result Next(uint8_t &type, std::string &body, std::string &error);
+		// Bytes received that don't yet make a whole frame.
+		size_t Pending() const;
 
 
 	private:

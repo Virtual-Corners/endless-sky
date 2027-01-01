@@ -157,7 +157,11 @@ namespace {
 				options.port = static_cast<uint16_t>(port);
 			}
 			else if(!strcmp(*it, "--server-connect-timeout"))
+			{
 				options.connectTimeout = ParseCount("--server-connect-timeout", *++it);
+				if(options.connectTimeout > 3600)
+					throw runtime_error("--server-connect-timeout must be at most 3600 seconds");
+			}
 #ifdef ES_SERVER_PROTOCOL_DEBUG
 			else if(!strcmp(*it, "--server-debug-protocol"))
 				options.debugProtocol = true;
@@ -216,6 +220,10 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 
 	signal(SIGTERM, RequestStop);
 	signal(SIGINT, RequestStop);
+#ifdef SIGPIPE
+	// A controller that disconnects mid-send must not kill the process.
+	signal(SIGPIPE, SIG_IGN);
+#endif
 
 	try {
 		const Options options = ParseOptions(argv);
@@ -232,6 +240,10 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		{
 			const char *value = getenv("ES_SERVER_TOKEN");
 			token = value ? value : "";
+#ifndef _WIN32
+			// Keep the token out of anything this process starts or dumps later.
+			unsetenv("ES_SERVER_TOKEN");
+#endif
 			if(token.size() < Protocol::MIN_TOKEN || token.size() > Protocol::MAX_TOKEN)
 			{
 				Log("--server-port needs ES_SERVER_TOKEN set to a token of " + to_string(Protocol::MIN_TOKEN) + " to "
@@ -343,7 +355,14 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		if(options.port)
 		{
 			string error;
-			if(link.Connect(chrono::seconds(options.connectTimeout), token, 0, error) != ServerLink::Status::OK)
+			const ServerLink::Status status = link.Connect(chrono::seconds(options.connectTimeout), token, 0,
+				[]() { return stopRequested != 0; }, error);
+			if(status == ServerLink::Status::CLOSED)
+			{
+				Log(error + ".");
+				return 0;
+			}
+			if(status != ServerLink::Status::OK)
 			{
 				Log("controller handshake failed: " + error, Logger::Level::ERROR);
 				link.Fail(error);

@@ -554,5 +554,8 @@ target_include_directories(EndlessSkyLib PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen
 # server-mode hook: the protocol's debug printer exists only in builds that ask for it.
 option(ES_SERVER_PROTOCOL_DEBUG "Build server mode's protocol debug printer (development builds only)" OFF)
 if(ES_SERVER_PROTOCOL_DEBUG)
+	if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+		message(FATAL_ERROR "ES_SERVER_PROTOCOL_DEBUG is for Debug builds only; release builds must not contain it.")
+	endif()
 	target_compile_definitions(EndlessSkyLib PUBLIC ES_SERVER_PROTOCOL_DEBUG)
 endif()

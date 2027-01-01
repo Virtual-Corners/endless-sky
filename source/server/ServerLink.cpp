@@ -38,17 +38,33 @@ namespace {
 	constexpr size_t MAX_OUTGOING = 16 << 20;
 	// The controller must authenticate this soon after connecting.
 	constexpr chrono::seconds AUTH_TIMEOUT(5);
+	// Read at most this much per poll, so a peer that never stops writing can't
+	// stall the simulation or grow the input buffer.
+	constexpr size_t READ_BUDGET = 64 << 10;
 
 
-	void LogFrame([[maybe_unused]] bool debug, [[maybe_unused]] const char *direction,
-		[[maybe_unused]] const string &frame)
+	// Make a socket non-blocking and close-on-exec (portable: no accept4).
+	bool Prepare(int socket)
 	{
-#ifdef ES_SERVER_PROTOCOL_DEBUG
-		if(debug && frame.size() >= 5)
-			Logger::Log(string("protocol ") + direction + " " + Protocol::Describe(static_cast<uint8_t>(frame[4]),
-				frame.substr(5)), Logger::Level::INFO);
-#endif
+		const int flags = fcntl(socket, F_GETFL);
+		return flags >= 0 && fcntl(socket, F_SETFL, flags | O_NONBLOCK) == 0
+			&& fcntl(socket, F_SETFD, FD_CLOEXEC) == 0;
 	}
+
+#ifdef MSG_NOSIGNAL
+	constexpr int SEND_FLAGS = MSG_NOSIGNAL;
+#else
+	// Server mode ignores SIGPIPE where there's no MSG_NOSIGNAL (macOS).
+	constexpr int SEND_FLAGS = 0;
+#endif
+
+#ifdef ES_SERVER_PROTOCOL_DEBUG
+	void LogFrame(bool debug, const char *direction, uint8_t type, const string &body)
+	{
+		if(debug)
+			Logger::Log(string("protocol ") + direction + " " + Protocol::Describe(type, body), Logger::Level::INFO);
+	}
+#endif
 }
 
 
@@ -61,7 +77,8 @@ bool ServerLink::Listen(uint16_t, string &error)
 	error = "the server-mode socket isn't supported on Windows";
 	return false;
 }
-ServerLink::Status ServerLink::Connect(chrono::seconds, const string &, uint64_t, string &error)
+ServerLink::Status ServerLink::Connect(chrono::seconds, const string &, uint64_t, const function<bool()> &,
+	string &error)
 {
 	error = "the server-mode socket isn't supported on Windows";
 	return Status::PROTOCOL_ERROR;
@@ -74,7 +91,6 @@ ServerLink::Status ServerLink::SendState(uint64_t, const PlayerInfo &, const Eng
 void ServerLink::Fail(const string &) {}
 void ServerLink::SetDebug(bool) {}
 ServerLink::Status ServerLink::Handle(uint8_t, const string &, uint64_t, string &) { return Status::CLOSED; }
-ServerLink::Status ServerLink::Read(string &) { return Status::CLOSED; }
 ServerLink::Status ServerLink::Send(const string &, string &) { return Status::CLOSED; }
 ServerLink::Status ServerLink::Flush(string &) { return Status::CLOSED; }
 void ServerLink::RefuseExtraConnections() {}
@@ -94,8 +110,8 @@ ServerLink::~ServerLink()
 
 bool ServerLink::Listen(uint16_t port, string &error)
 {
-	listener = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-	if(listener < 0)
+	listener = socket(AF_INET, SOCK_STREAM, 0);
+	if(listener < 0 || !Prepare(listener))
 	{
 		error = "can't create a socket";
 		return false;
@@ -122,72 +138,133 @@ bool ServerLink::Listen(uint16_t port, string &error)
 
 
 ServerLink::Status ServerLink::Connect(chrono::seconds timeout, const string &expected, uint64_t tick,
-	string &error)
+	const function<bool()> &stopRequested, string &error)
 {
 	token = expected;
 	const auto deadline = chrono::steady_clock::now() + timeout;
-	while(controller < 0)
+	while(true)
 	{
-		const auto left = chrono::duration_cast<chrono::milliseconds>(deadline - chrono::steady_clock::now());
-		if(left.count() <= 0)
+		// Accept a connection, checking for a stop request at least every 200 ms.
+		while(controller < 0)
 		{
-			error = "no controller connected within " + to_string(timeout.count()) + " s";
-			return Status::PROTOCOL_ERROR;
+			const auto left = chrono::duration_cast<chrono::milliseconds>(deadline - chrono::steady_clock::now());
+			if(stopRequested())
+			{
+				error = "stopped while waiting for a controller";
+				return Status::CLOSED;
+			}
+			if(left.count() <= 0)
+			{
+				error = "no controller connected within " + to_string(timeout.count()) + " s";
+				return Status::PROTOCOL_ERROR;
+			}
+			pollfd waiting{listener, POLLIN, 0};
+			if(poll(&waiting, 1, static_cast<int>(min<int64_t>(left.count(), 200))) > 0)
+			{
+				controller = accept(listener, nullptr, nullptr);
+				if(controller >= 0 && !Prepare(controller))
+					Close();
+			}
 		}
-		pollfd waiting{listener, POLLIN, 0};
-		if(poll(&waiting, 1, static_cast<int>(min<int64_t>(left.count(), 1000))) > 0)
-			controller = accept4(listener, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
-	}
-	const int yes = 1;
-	setsockopt(controller, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
+		const int yes = 1;
+		setsockopt(controller, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
 
-	Status status = Send(Protocol::Writer(Protocol::Type::HELLO)
-		.U32(Protocol::MAGIC).U16(Protocol::VERSION).Str(ServerBuildId()).Finish(), error);
-	// Send HELLO now: the controller waits for it before it authenticates.
-	if(status == Status::OK)
-		status = Flush(error);
-	const auto authDeadline = chrono::steady_clock::now() + AUTH_TIMEOUT;
-	while(status == Status::OK && !authenticated)
-	{
-		const auto left = chrono::duration_cast<chrono::milliseconds>(authDeadline - chrono::steady_clock::now());
-		if(left.count() <= 0)
+		Status status = Send(Protocol::Writer(Protocol::Type::HELLO)
+			.U32(Protocol::MAGIC).U16(Protocol::VERSION).Str(ServerBuildId()).Finish(), error);
+		// Send HELLO now: the controller waits for it before it authenticates.
+		if(status == Status::OK)
+			status = Flush(error);
+		const auto authDeadline = chrono::steady_clock::now() + AUTH_TIMEOUT;
+		while(status == Status::OK && !authenticated)
 		{
-			error = "the controller didn't authenticate within " + to_string(AUTH_TIMEOUT.count()) + " s";
-			return Status::PROTOCOL_ERROR;
+			const auto left = chrono::duration_cast<chrono::milliseconds>(authDeadline - chrono::steady_clock::now());
+			if(stopRequested())
+			{
+				error = "stopped while waiting for AUTH";
+				return Status::CLOSED;
+			}
+			if(left.count() <= 0)
+			{
+				error = "the controller didn't authenticate within " + to_string(AUTH_TIMEOUT.count()) + " s";
+				return Status::PROTOCOL_ERROR;
+			}
+			pollfd waiting{controller, POLLIN, 0};
+			poll(&waiting, 1, static_cast<int>(min<int64_t>(left.count(), 200)));
+			status = Poll(tick, error);
 		}
-		pollfd waiting{controller, POLLIN, 0};
-		poll(&waiting, 1, static_cast<int>(left.count()));
-		status = Poll(tick, error);
+		if(status != Status::CLOSED || authenticated)
+			return status;
+		// A connection that closed cleanly before authenticating (a port probe,
+		// say) broke no rule: drop it and wait for the controller again.
+		Logger::Log("server: a connection closed before authenticating; still waiting for the controller.",
+			Logger::Level::WARNING);
+		Close();
+		decoder = Protocol::FrameDecoder(Protocol::MAX_CONTROLLER_FRAME);
 	}
-	return status;
 }
 
 
 
 ServerLink::Status ServerLink::Poll(uint64_t tick, string &error)
 {
-	RefuseExtraConnections();
-	Status status = Read(error);
-	uint8_t type = 0;
-	string body;
-	while(status == Status::OK)
+	// Before AUTH, other connections wait in the backlog: the one being handled
+	// may turn out to be a probe, and the controller may be next in line.
+	if(authenticated)
+		RefuseExtraConnections();
+	// Read in chunks, handling complete frames after each one, so the input
+	// buffer never holds much more than one frame and a bad length is caught
+	// as soon as it arrives.
+	char buffer[4096];
+	size_t budget = READ_BUDGET;
+	bool closed = false;
+	while(budget && !closed)
 	{
-		const Protocol::FrameDecoder::Result result = decoder.Next(type, body, error);
-		if(result == Protocol::FrameDecoder::Result::NONE)
-			break;
-		if(result == Protocol::FrameDecoder::Result::ERROR)
-			return Status::PROTOCOL_ERROR;
-		if(debug)
+		const ssize_t count = recv(controller, buffer, min(sizeof(buffer), budget), 0);
+		if(count > 0)
 		{
-			string frame(5, '\0');
-			frame[4] = static_cast<char>(type);
-			LogFrame(debug, "<-", frame + body);
+			budget -= static_cast<size_t>(count);
+			decoder.Append(buffer, static_cast<size_t>(count));
 		}
-		status = Handle(type, body, tick, error);
+		else if(count == 0)
+			closed = true;
+		else if(errno == EINTR)
+			continue;
+		else if(errno == EAGAIN || errno == EWOULDBLOCK)
+			break;
+		else
+		{
+			error = "the connection failed";
+			return Status::CLOSED;
+		}
+
+		uint8_t type = 0;
+		string body;
+		while(true)
+		{
+			const Protocol::FrameDecoder::Result result = decoder.Next(type, body, error);
+			if(result == Protocol::FrameDecoder::Result::NONE)
+				break;
+			if(result == Protocol::FrameDecoder::Result::ERROR)
+				return Status::PROTOCOL_ERROR;
+#ifdef ES_SERVER_PROTOCOL_DEBUG
+			LogFrame(debug, "<-", type, body);
+#endif
+			const Status status = Handle(type, body, tick, error);
+			if(status != Status::OK)
+				return status;
+		}
 	}
-	if(status == Status::OK)
-		status = Flush(error);
-	return status;
+	if(closed)
+	{
+		// Everything complete was handled above; a partial frame is an error.
+		if(decoder.Pending())
+		{
+			error = "the connection closed in the middle of a message";
+			return Status::PROTOCOL_ERROR;
+		}
+		return Status::CLOSED;
+	}
+	return Flush(error);
 }
 
 
@@ -274,7 +351,14 @@ void ServerLink::Fail(const string &message)
 		fcntl(controller, F_SETFL, flags & ~O_NONBLOCK);
 		timeval limit{1, 0};
 		setsockopt(controller, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
+		setsockopt(controller, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
 		Flush(ignored);
+		// Closing with unread input would reset the connection and could drop
+		// the ERROR: end our side, then drain briefly before closing.
+		shutdown(controller, SHUT_WR);
+		char buffer[4096];
+		for(int i = 0; i < 64 && recv(controller, buffer, sizeof(buffer), 0) > 0; ++i)
+			continue;
 	}
 	Close();
 }
@@ -288,33 +372,12 @@ void ServerLink::SetDebug(bool enabled)
 
 
 
-ServerLink::Status ServerLink::Read(string &error)
-{
-	char buffer[4096];
-	while(true)
-	{
-		const ssize_t count = recv(controller, buffer, sizeof(buffer), 0);
-		if(count > 0)
-		{
-			decoder.Append(buffer, static_cast<size_t>(count));
-			continue;
-		}
-		if(count == 0)
-			return Status::CLOSED;
-		if(errno == EAGAIN || errno == EWOULDBLOCK)
-			return Status::OK;
-		if(errno == EINTR)
-			continue;
-		error = "the connection failed";
-		return Status::CLOSED;
-	}
-}
-
-
-
 ServerLink::Status ServerLink::Send(const string &frame, string &error)
 {
-	LogFrame(debug, "->", frame);
+#ifdef ES_SERVER_PROTOCOL_DEBUG
+	if(frame.size() >= 5)
+		LogFrame(debug, "->", static_cast<uint8_t>(frame[4]), frame.substr(5));
+#endif
 	outgoing += frame;
 	if(outgoing.size() > MAX_OUTGOING)
 	{
@@ -331,7 +394,7 @@ ServerLink::Status ServerLink::Flush(string &error)
 	size_t sent = 0;
 	while(sent < outgoing.size())
 	{
-		const ssize_t count = ::send(controller, outgoing.data() + sent, outgoing.size() - sent, MSG_NOSIGNAL);
+		const ssize_t count = ::send(controller, outgoing.data() + sent, outgoing.size() - sent, SEND_FLAGS);
 		if(count > 0)
 			sent += static_cast<size_t>(count);
 		else if(count < 0 && errno == EINTR)
@@ -355,7 +418,7 @@ void ServerLink::RefuseExtraConnections()
 {
 	while(true)
 	{
-		const int extra = accept4(listener, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+		const int extra = accept(listener, nullptr, nullptr);
 		if(extra < 0)
 			return;
 		close(extra);

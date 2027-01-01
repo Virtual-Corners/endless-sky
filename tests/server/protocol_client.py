@@ -178,11 +178,16 @@ def scenario_stream():
     token = secrets.token_hex(16)
     server = Server(token, ["--server-script", FLIGHT])
     try:
+        # A port probe that connects and closes at once must not stop the server.
+        probe = server.connect()
+        if probe:
+            probe.close()
         sock = server.connect()
         if not sock:
             result(False, "stream: couldn't connect\n" + server.output())
             return
         kind, magic, version, build = handshake(sock, token, interval=2)
+        result(server.process.poll() is None, "a port probe before the controller doesn't stop server mode")
         result(kind == HELLO and magic == MAGIC and version == VERSION and build,
             f"HELLO carries magic, version {version}, and build \"{build[:12]}...\"")
         kind, body = read_frame(sock)
@@ -203,7 +208,7 @@ def scenario_stream():
 
         sock.sendall(frame(PING, struct.pack("<I", 424242)))
         sprites, systems, snapshots, pong = {}, [], [], None
-        undeclared, bad_fractions = 0, 0
+        undeclared, bad_fractions, bad_ids = 0, 0, 0
         try:
             while True:
                 kind, body = read_frame(sock)
@@ -225,8 +230,13 @@ def scenario_stream():
                     if reader.offset != len(body):
                         raise ValueError("snapshot length mismatch")
                     undeclared += sum(1 for o in objects if o[2] and o[2] not in sprites)
-                    if flags & 2 and not all(0 <= s <= 1.5 for s in stats):
+                    shields, hull, energy, heat, fuel = stats
+                    # Heat can pass 1 when overheated; the others are fractions.
+                    if flags & 2 and not (all(0 <= v <= 1 for v in (shields, hull, energy, fuel)) and heat >= 0):
                         bad_fractions += 1
+                    ids = [o[0] for o in objects]
+                    if 0 in ids or len(ids) != len(set(ids)):
+                        bad_ids += 1
                     snapshots.append((tick, flags, planet, flagship, objects, stats))
         except EOFError:
             pass
@@ -239,16 +249,19 @@ def scenario_stream():
             f"{len(ticks)} snapshots, one every 2 ticks (interval 2), ticks {ticks[:1]}..{ticks[-1:]}")
         landed = [s for s in snapshots if s[1] & 1]
         result(landed and landed[0][2] == "Earth" and not landed[0][4], "landed snapshots name Earth and list no objects")
-        flying = [s for s in snapshots if not s[1] & 1 and s[3]]
+        in_flight = [s for s in snapshots if not s[1] & 1]
+        flying = [s for s in in_flight if s[3] and any(o[0] == s[3] and o[1] == 1 for o in s[4])]
         kinds = set()
-        moving = False
+        fastest = 0
         for s in flying:
-            mine = [o for o in s[4] if o[0] == s[3]]
-            if mine and abs(mine[0][5]) + abs(mine[0][6]) > 1:
-                moving = True
+            mine = [o for o in s[4] if o[0] == s[3]][0]
+            fastest = max(fastest, (mine[5] ** 2 + mine[6] ** 2) ** 0.5)
             kinds.update(o[1] for o in s[4])
-        result(bool(flying) and moving, f"{len(flying)} flying snapshots include the flagship, and it moves")
-        result({1, 2} <= kinds, f"object kinds seen in flight: {sorted(kinds)} (1 ship, 2 stellar, 4 asteroid)")
+        flagship_ids = {s[3] for s in flying}
+        result(in_flight and len(flying) == len(in_flight) and len(flagship_ids) == 1 and fastest > 2,
+            f"all {len(in_flight)} flying snapshots list the flagship (one stable id), top speed {fastest:.2f}")
+        result({1, 2, 3, 4} <= kinds, f"object kinds seen in flight: {sorted(kinds)} (ship, stellar, minable, asteroid)")
+        result(bad_ids == 0, "object ids in every snapshot are nonzero and unique")
         result(undeclared == 0 and sprites, f"every sprite id was declared first ({len(sprites)} sprites)")
         result(bad_fractions == 0, "flagship shields, hull, energy, heat, and fuel are fractions")
         result(status == 0, f"server mode exits 0 when the script ends (exit {status})")
@@ -303,6 +316,12 @@ refused("a message before AUTH is refused",
     lambda sock, token: (read_frame(sock), sock.sendall(frame(PING, struct.pack("<I", 1)))), "before AUTH")
 refused("an oversized frame is refused",
     lambda sock, token: (read_frame(sock), sock.sendall(struct.pack("<I", 100000))), "bad frame length")
+refused("a malformed frame just before the controller closes is refused",
+    lambda sock, token: (read_frame(sock), sock.sendall(frame(AUTH, b"\x01")), sock.shutdown(socket.SHUT_WR)),
+    "malformed AUTH")
+refused("a connection closed in the middle of a frame is refused",
+    lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(b"\x09\x00\x00"),
+        sock.shutdown(socket.SHUT_WR)), "in the middle of a message")
 refused("a malformed AUTH is refused",
     lambda sock, token: (read_frame(sock), sock.sendall(frame(AUTH, b"\x01"))), "malformed AUTH")
 refused("an unknown message type is refused after AUTH",

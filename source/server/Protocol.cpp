@@ -262,6 +262,13 @@ Protocol::FrameDecoder::Result Protocol::FrameDecoder::Next(uint8_t &type, strin
 
 
 
+size_t Protocol::FrameDecoder::Pending() const
+{
+	return buffer.size() - offset;
+}
+
+
+
 bool Protocol::ParseAuth(const string &body, Auth &auth, string &error)
 {
 	Reader reader(body);

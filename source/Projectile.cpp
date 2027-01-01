@@ -31,8 +31,9 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include <atomic>
 #include <cmath>
 
-using namespace std;
+// server-mode hook: <atomic>, included above, numbers projectiles for the state stream.
 
+using namespace std;
 
 namespace {
 	// Get the current power of jamming at a specified range.
@@ -619,8 +620,8 @@ uint32_t Projectile::StreamId() const
 
 
 
-// server-mode hook: projectiles are created on worker threads, so the counter
-// is atomic.
+// server-mode hook: projectiles are created off the main thread (in the
+// engine's calculation task), so the counter is atomic.
 uint32_t Projectile::NextStreamId()
 {
 	static atomic<uint32_t> next = 0;

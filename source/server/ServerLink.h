@@ -20,6 +20,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 class Engine;
@@ -49,9 +50,13 @@ public:
 
 	// Listen on 127.0.0.1 only.
 	bool Listen(uint16_t port, std::string &error);
-	// Wait for the controller to connect and authenticate with this token.
-	Status Connect(std::chrono::seconds timeout, const std::string &token, uint64_t tick, std::string &error);
-	// Handle everything the controller has sent, and refuse extra connections.
+	// Wait for the controller to connect and authenticate with this token. A
+	// connection that closes before sending anything is dropped, and waiting
+	// goes on. Returns CLOSED if stopRequested() turns true while waiting.
+	Status Connect(std::chrono::seconds timeout, const std::string &token, uint64_t tick,
+		const std::function<bool()> &stopRequested, std::string &error);
+	// Handle everything the controller has sent, and (once authenticated) refuse
+	// extra connections.
 	Status Poll(uint64_t tick, std::string &error);
 	// Send this tick's state if it's due, and flush what's pending.
 	Status SendState(uint64_t tick, const PlayerInfo &player, const Engine &engine, std::string &error);
@@ -63,7 +68,6 @@ public:
 
 private:
 	Status Handle(uint8_t type, const std::string &body, uint64_t tick, std::string &error);
-	Status Read(std::string &error);
 	Status Send(const std::string &frame, std::string &error);
 	Status Flush(std::string &error);
 	void RefuseExtraConnections();

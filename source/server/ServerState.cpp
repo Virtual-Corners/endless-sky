@@ -165,15 +165,16 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 			AddObject(objects, count, asteroidIds[i], Kind::ASTEROID, copy, frames);
 		}
 
+		// Every live projectile keeps its id, even while out of range, so one
+		// that comes back into range is still the same object.
 		map<uint32_t, uint32_t> liveProjectiles;
 		for(const Projectile &projectile : engine.projectiles)
 		{
-			if(!nearby(projectile.Position()))
-				continue;
 			auto found = projectileIds.find(projectile.StreamId());
 			const uint32_t id = found == projectileIds.end() ? ++nextId : found->second;
 			liveProjectiles[projectile.StreamId()] = id;
-			AddObject(objects, count, id, Kind::PROJECTILE, projectile, frames);
+			if(nearby(projectile.Position()))
+				AddObject(objects, count, id, Kind::PROJECTILE, projectile, frames);
 		}
 		projectileIds.swap(liveProjectiles);
 

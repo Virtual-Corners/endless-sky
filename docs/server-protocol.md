@@ -6,11 +6,13 @@ Server mode (see `server-mode.md`) is driven by one controller over a socket. Th
 
 ## Connection
 
-- Server mode listens on `127.0.0.1` only, on the port given by `--server-port <port>`. Without that flag there is no socket. It listens before loading the game data, so a port conflict fails at once; a controller that connects early waits until loading finishes and `HELLO` arrives. The socket exists on Linux and macOS; Windows builds compile without it.
+- Server mode listens on `127.0.0.1` only, on the port given by `--server-port <port>`. Without that flag there is no socket. It listens before loading the game data, so a port conflict fails at once; a controller that connects early waits until loading finishes and `HELLO` arrives. The socket uses POSIX calls (Linux and macOS); Windows builds compile without it. Server mode ignores `SIGPIPE`.
 - The controller's token is passed in the `ES_SERVER_TOKEN` environment variable (at least 16 characters), never on the command line, so it doesn't show in process listings. Server mode refuses to start with `--server-port` and no valid token.
-- Server mode accepts one controller. Until the controller has authenticated, the simulation doesn't tick. If none authenticates within `--server-connect-timeout <seconds>` (default 30), server mode exits with status 1.
-- A second connection while a controller is attached is closed at once.
+- Server mode accepts one controller. Until the controller has authenticated, the simulation doesn't tick. If no controller connects within `--server-connect-timeout <seconds>` (default 30), server mode exits with status 2. A controller that connects must send `AUTH` within 5 seconds of `HELLO`, or server mode exits with status 2.
+- A second connection while a controller is attached is closed at once. A connection that closes before sending anything (a port probe) is dropped, and server mode goes on waiting for the controller. SIGTERM and SIGINT end the wait with status 0.
+- Server mode removes `ES_SERVER_TOKEN` from its environment once it has read it.
 - When the controller disconnects, server mode saves the pilot if landed (Endless Sky's own rule) and exits with status 0. The controller owns the process's lifetime.
+- Server mode reads at most 64 KiB from the controller per tick and handles each complete frame as it arrives.
 - Any protocol error ends the process with status 2, after a best-effort `ERROR` message: a bad frame, an unknown message type, a field out of range, a wrong token, a wrong version, or a message before authentication that isn't `AUTH`.
 
 ## Framing
@@ -114,7 +116,9 @@ Which objects are sent, while in flight: every ship in the system (the flagship 
 
 Decorative asteroids repeat every 4,096 units in both directions. Each is sent once, at the copy nearest the flagship; a client draws the other copies by adding multiples of 4,096.
 
-Ids of ships, minables, and flotsam follow the object. Projectile ids come from a counter in the fork's `Projectile` (a marked hook), since Endless Sky keeps projectiles in a vector with no identity of their own. Ids are never reused within a process.
+A snapshot lists at most 65,535 objects; any more are left out. Strings longer than 65,535 bytes are cut.
+
+Ids of ships, minables, and flotsam follow the object. Stellar object ids follow their index in the system's object list, which Endless Sky doesn't reorder during a visit. Projectile ids come from a counter in the fork's `Projectile` (a marked hook), since Endless Sky keeps projectiles in a vector with no identity of their own. Ids are never reused within a process.
 
 ## Messages from the controller
 
@@ -134,4 +138,4 @@ Ids of ships, minables, and flotsam follow the object. Projectile ids come from 
 
 ## Debug printing
 
-Development builds configured with the CMake option `-DES_SERVER_PROTOCOL_DEBUG=ON` accept `--server-debug-protocol`, which logs every message in both directions as readable text. Tokens are printed as `<redacted>`. Release builds don't compile the printer at all: the flag and its code don't exist, and `tests/server/run_server_tests.sh` checks the binary for it.
+Debug builds (`CMAKE_BUILD_TYPE=Debug`) configured with the CMake option `-DES_SERVER_PROTOCOL_DEBUG=ON` accept `--server-debug-protocol`, which logs every message in both directions as readable text. Tokens are printed as `<redacted>`. CMake refuses the option for any other build type. Release builds don't compile the printer at all: the flag and its code don't exist, and `tests/server/run_server_tests.sh` checks the binary for it.
