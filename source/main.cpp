@@ -42,6 +42,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "PrintData.h"
 #include "Random.h"
 #include "Screen.h"
+// server-mode hook: headless server mode entry.
+#include "server/ServerMode.h"
 #include "image/SpriteLoadManager.h"
 #include "image/SpriteSet.h"
 #include "shader/SpriteShader.h"
@@ -165,6 +167,10 @@ int main(int argc, char *argv[])
 		TaskQueue::SetWorkerThreadCount(nWorkerThreads);
 	printData = PrintData::IsPrintDataArgument(argv);
 	Files::Init(argv);
+
+	// server-mode hook: run headless server mode instead of the windowed game.
+	if(ServerMode::IsRequested(argv))
+		return ServerMode::Run(argv, player);
 
 	// Whether we are running an integration test.
 	const bool isTesting = !testToRunName.empty();

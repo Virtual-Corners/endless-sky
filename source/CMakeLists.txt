@@ -523,3 +523,11 @@ if(WIN32)
 		windows/WinWindow.h
 	)
 endif()
+
+# server-mode hook: headless server mode sources.
+target_sources(EndlessSkyLib PRIVATE
+	server/ServerMode.cpp
+	server/ServerMode.h
+	server/TickClock.cpp
+	server/TickClock.h
+)
