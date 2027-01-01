@@ -29,6 +29,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../Preferences.h"
 #include "../Screen.h"
 #include "ServerBuildId.h"
+#include "ServerLink.h"
 #include "ServerScript.h"
 #include "../image/SpriteLoadManager.h"
 #include "SpriteManifest.h"
@@ -40,6 +41,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include <chrono>
 #include <csignal>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <future>
@@ -80,6 +82,10 @@ namespace {
 		// Load images the way the windowed game does, instead of the manifest.
 		// Used to check that the manifest gives the same results.
 		bool loadImages = false;
+		// The loopback port to listen on for the controller; zero means none.
+		uint16_t port = 0;
+		uint64_t connectTimeout = 30;
+		bool debugProtocol = false;
 	};
 
 
@@ -143,6 +149,23 @@ namespace {
 				options.checkManifest = FileArgument("--server-check-manifest", *++it);
 			else if(!strcmp(*it, "--server-load-images"))
 				options.loadImages = true;
+			else if(!strcmp(*it, "--server-port"))
+			{
+				const uint64_t port = ParseCount("--server-port", *++it);
+				if(port > 65535)
+					throw runtime_error("--server-port must be at most 65535");
+				options.port = static_cast<uint16_t>(port);
+			}
+			else if(!strcmp(*it, "--server-connect-timeout"))
+			{
+				options.connectTimeout = ParseCount("--server-connect-timeout", *++it);
+				if(options.connectTimeout > 3600)
+					throw runtime_error("--server-connect-timeout must be at most 3600 seconds");
+			}
+#ifdef ES_SERVER_PROTOCOL_DEBUG
+			else if(!strcmp(*it, "--server-debug-protocol"))
+				options.debugProtocol = true;
+#endif
 		}
 		if(options.manifest.empty())
 			options.manifest = Files::Resources() / "sprite-manifest.txt";
@@ -197,6 +220,10 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 
 	signal(SIGTERM, RequestStop);
 	signal(SIGINT, RequestStop);
+#ifdef SIGPIPE
+	// A controller that disconnects mid-send must not kill the process.
+	signal(SIGPIPE, SIG_IGN);
+#endif
 
 	try {
 		const Options options = ParseOptions(argv);
@@ -204,6 +231,34 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		Preferences::Init();
 		Preferences::Load();
 		PluginManager::LoadSettings();
+
+		// Listen before the long load, so a port conflict fails at once. A
+		// controller that connects early waits in the backlog.
+		ServerLink link;
+		string token;
+		if(options.port)
+		{
+			const char *value = getenv("ES_SERVER_TOKEN");
+			token = value ? value : "";
+#ifndef _WIN32
+			// Keep the token out of anything this process starts or dumps later.
+			unsetenv("ES_SERVER_TOKEN");
+#endif
+			if(token.size() < Protocol::MIN_TOKEN || token.size() > Protocol::MAX_TOKEN)
+			{
+				Log("--server-port needs ES_SERVER_TOKEN set to a token of " + to_string(Protocol::MIN_TOKEN) + " to "
+					+ to_string(Protocol::MAX_TOKEN) + " characters.", Logger::Level::ERROR);
+				return 1;
+			}
+			string error;
+			if(!link.Listen(options.port, error))
+			{
+				Log(error, Logger::Level::ERROR);
+				return 1;
+			}
+			link.SetDebug(options.debugProtocol);
+			Log("listening on 127.0.0.1:" + to_string(options.port) + ".");
+		}
 
 		TaskQueue queue;
 		if(!options.writeManifest.empty() || !options.checkManifest.empty())
@@ -297,11 +352,47 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		auto mainPanel = make_shared<MainPanel>(player);
 		gamePanels.Push(mainPanel);
 
+		if(options.port)
+		{
+			string error;
+			const ServerLink::Status status = link.Connect(chrono::seconds(options.connectTimeout), token, 0,
+				[]() { return stopRequested != 0; }, error);
+			if(status == ServerLink::Status::CLOSED)
+			{
+				Log(error + ".");
+				return 0;
+			}
+			if(status != ServerLink::Status::OK)
+			{
+				Log("controller handshake failed: " + error, Logger::Level::ERROR);
+				link.Fail(error);
+				return 2;
+			}
+			Log("controller connected.");
+		}
+
 		const TickClock::Clock::time_point simStart = TickClock::Clock::now();
 		TickClock clock(TICKS_PER_SECOND, simStart);
 		TickClock::Clock::time_point lastReport = TickClock::Clock::now();
+		bool controllerClosed = false;
 		while(!stopRequested && !gamePanels.IsDone())
 		{
+			if(options.port)
+			{
+				string error;
+				const ServerLink::Status status = link.Poll(clock.Ticks(), error);
+				if(status == ServerLink::Status::PROTOCOL_ERROR)
+				{
+					Log("protocol error: " + error, Logger::Level::ERROR);
+					link.Fail(error);
+					return 2;
+				}
+				if(status == ServerLink::Status::CLOSED)
+				{
+					controllerClosed = true;
+					break;
+				}
+			}
 			queue.ProcessSyncTasks();
 			// Sprites the game loads on demand (only when images are loaded).
 			SpriteLoadManager::LoadingQueue().ProcessSyncTasks();
@@ -311,6 +402,22 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 			// Finish this tick's physics before timing it, so a slow step shows
 			// up as an overrun and the next tick starts from settled state.
 			mainPanel->GetEngine().Wait();
+			if(options.port)
+			{
+				string error;
+				const ServerLink::Status status = link.SendState(clock.Ticks(), player, mainPanel->GetEngine(), error);
+				if(status == ServerLink::Status::PROTOCOL_ERROR)
+				{
+					Log("protocol error: " + error, Logger::Level::ERROR);
+					link.Fail(error);
+					return 2;
+				}
+				if(status == ServerLink::Status::CLOSED)
+				{
+					controllerClosed = true;
+					break;
+				}
+			}
 
 			const TickClock::Clock::time_point now = TickClock::Clock::now();
 			const TickClock::Clock::time_point wake = now + clock.EndTick(now);
@@ -329,6 +436,8 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 			this_thread::sleep_until(wake);
 		}
 		LogOverruns(clock);
+		if(controllerClosed)
+			Log("the controller disconnected.");
 
 		// Endless Sky saves only while landed.
 		if(player.GetPlanet() && gamePanels.CanSave())

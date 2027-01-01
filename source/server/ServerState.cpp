@@ -1,0 +1,209 @@
+/* ServerState.cpp
+Copyright (c) 2027 by Virtual Corners
+
+Endless Sky is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later version.
+
+Endless Sky is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with
+this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#include "ServerState.h"
+
+#include "../AsteroidField.h"
+#include "../Body.h"
+#include "../Engine.h"
+#include "../Flotsam.h"
+#include "../Minable.h"
+#include "../Planet.h"
+#include "../PlayerInfo.h"
+#include "../Projectile.h"
+#include "Protocol.h"
+#include "../Ship.h"
+#include "../image/Sprite.h"
+#include "../StellarObject.h"
+#include "../System.h"
+
+#include <cmath>
+#include <limits>
+
+using namespace std;
+
+namespace {
+	// Decorative asteroids repeat every this many units in each direction.
+	constexpr double ASTEROID_WRAP = 4096.;
+}
+
+
+
+template<class T>
+uint32_t ServerState::SharedId(const shared_ptr<T> &object)
+{
+	auto it = sharedIds.find(object.get());
+	if(it != sharedIds.end() && !it->second.first.expired())
+		return it->second.second;
+	const uint32_t id = ++nextId;
+	sharedIds[object.get()] = make_pair(weak_ptr<const void>(object), id);
+	return id;
+}
+
+
+
+uint32_t ServerState::SpriteId(const Sprite *sprite, vector<string> &frames)
+{
+	if(!sprite)
+		return 0;
+	auto it = spriteIds.find(sprite);
+	if(it != spriteIds.end())
+		return it->second;
+	const uint32_t id = static_cast<uint32_t>(spriteIds.size() + 1);
+	spriteIds[sprite] = id;
+	frames.push_back(Protocol::Writer(Protocol::Type::SPRITE)
+		.U32(id).Str(sprite->Name()).F32(sprite->Width()).F32(sprite->Height())
+		.U16(static_cast<uint16_t>(min(sprite->Frames(), 65535))).Finish());
+	return id;
+}
+
+
+
+bool ServerState::AddObject(string &objects, uint16_t &count, uint32_t id, Kind kind, const Body &body,
+	vector<string> &frames)
+{
+	if(count == numeric_limits<uint16_t>::max())
+		return false;
+	++count;
+	Protocol::Writer object(Protocol::Type::SNAPSHOT);
+	object.U32(id).U8(static_cast<uint8_t>(kind)).U32(SpriteId(body.GetSprite(), frames))
+		.F32(body.Position().X()).F32(body.Position().Y())
+		.F32(body.Velocity().X()).F32(body.Velocity().Y())
+		.F32(body.Facing().Degrees());
+	objects += object.Payload();
+	return true;
+}
+
+
+
+void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &engine, vector<string> &frames)
+{
+	const System *current = player.GetSystem();
+	if(current != system)
+	{
+		// A new system: every object id from the old one is retired.
+		system = current;
+		sharedIds.clear();
+		projectileIds.clear();
+		stellarIds.clear();
+		asteroidIds.clear();
+		frames.push_back(Protocol::Writer(Protocol::Type::SYSTEM)
+			.Str(system ? system->TrueName() : string()).Finish());
+	}
+
+	const Ship *flagship = player.Flagship();
+	const Planet *planet = player.GetPlanet();
+	const bool inFlight = flagship && !planet;
+	const Point center = flagship ? flagship->Position() : Point();
+	auto nearby = [&center](const Point &position) {
+		return position.Distance(center) <= NEARBY;
+	};
+
+	string objects;
+	uint16_t count = 0;
+	uint32_t flagshipId = 0;
+	uint32_t targetId = 0;
+	if(inFlight)
+	{
+		// Ships in this system: the flagship, escorts, and everyone else. Fully
+		// cloaked ships that aren't the pilot's are hidden, as on screen.
+		// The flagship goes first, so a full snapshot always has it, and only
+		// ships actually sent can be named as the flagship or the target.
+		map<const Ship *, uint32_t> shipIds;
+		vector<shared_ptr<Ship>> ordered;
+		for(const shared_ptr<Ship> &ship : engine.ships)
+			if(ship.get() == flagship)
+				ordered.insert(ordered.begin(), ship);
+			else
+				ordered.push_back(ship);
+		for(const shared_ptr<Ship> &ship : ordered)
+		{
+			if(ship->GetSystem() != system || (ship->IsCloaked() && !ship->IsYours()))
+				continue;
+			const uint32_t id = SharedId(ship);
+			if(AddObject(objects, count, id, Kind::SHIP, *ship, frames))
+				shipIds[ship.get()] = id;
+		}
+		auto it = shipIds.find(flagship);
+		flagshipId = it == shipIds.end() ? 0 : it->second;
+		const shared_ptr<Ship> target = flagship->GetTargetShip();
+		it = shipIds.find(target.get());
+		targetId = it == shipIds.end() ? 0 : it->second;
+
+		if(system)
+		{
+			const vector<StellarObject> &stellar = system->Objects();
+			stellarIds.resize(stellar.size());
+			for(size_t i = 0; i < stellar.size(); ++i)
+			{
+				if(!stellarIds[i])
+					stellarIds[i] = ++nextId;
+				AddObject(objects, count, stellarIds[i], Kind::STELLAR, stellar[i], frames);
+			}
+		}
+
+		for(const shared_ptr<Minable> &minable : engine.asteroids.minables)
+			if(nearby(minable->Position()))
+				AddObject(objects, count, SharedId(minable), Kind::MINABLE, *minable, frames);
+
+		// Send the copy of each repeating asteroid nearest the flagship.
+		const auto &asteroids = engine.asteroids.asteroids;
+		asteroidIds.resize(asteroids.size());
+		for(size_t i = 0; i < asteroids.size(); ++i)
+		{
+			if(!asteroidIds[i])
+				asteroidIds[i] = ++nextId;
+			Point offset = asteroids[i].Position() - center;
+			offset = Point(offset.X() - ASTEROID_WRAP * round(offset.X() / ASTEROID_WRAP),
+				offset.Y() - ASTEROID_WRAP * round(offset.Y() / ASTEROID_WRAP));
+			if(offset.Length() > NEARBY)
+				continue;
+			const Body copy(asteroids[i], center + offset, asteroids[i].Velocity(), asteroids[i].Facing());
+			AddObject(objects, count, asteroidIds[i], Kind::ASTEROID, copy, frames);
+		}
+
+		// Every live projectile keeps its id, even while out of range, so one
+		// that comes back into range is still the same object.
+		map<uint32_t, uint32_t> liveProjectiles;
+		for(const Projectile &projectile : engine.projectiles)
+		{
+			auto found = projectileIds.find(projectile.StreamId());
+			const uint32_t id = found == projectileIds.end() ? ++nextId : found->second;
+			liveProjectiles[projectile.StreamId()] = id;
+			if(nearby(projectile.Position()))
+				AddObject(objects, count, id, Kind::PROJECTILE, projectile, frames);
+		}
+		projectileIds.swap(liveProjectiles);
+
+		for(const shared_ptr<Flotsam> &item : engine.flotsam)
+			if(nearby(item->Position()))
+				AddObject(objects, count, SharedId(item), Kind::FLOTSAM, *item, frames);
+
+		// Forget objects that are gone, so the map doesn't grow without bound.
+		for(auto it = sharedIds.begin(); it != sharedIds.end(); )
+			it = it->second.first.expired() ? sharedIds.erase(it) : next(it);
+	}
+
+	Protocol::Writer snapshot(Protocol::Type::SNAPSHOT);
+	snapshot.U64(tick).U8((planet ? 1 : 0) | (flagship ? 2 : 0)).Str(planet ? planet->TrueName() : string())
+		.U32(flagshipId).U32(targetId);
+	if(flagship)
+		snapshot.F32(flagship->ShieldFraction()).F32(flagship->HullFraction()).F32(flagship->EnergyFraction())
+			.F32(flagship->HeatFraction()).F32(flagship->FuelFraction());
+	else
+		snapshot.F32(0.f).F32(0.f).F32(0.f).F32(0.f).F32(0.f);
+	snapshot.U16(count).Raw(objects);
+	frames.push_back(snapshot.Finish());
+}

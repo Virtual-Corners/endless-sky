@@ -45,6 +45,9 @@ class Visual;
 // resized on the fly. Asteroids never change direction or speed, even if they
 // are hit by a projectile.
 class AsteroidField {
+	// server-mode hook: the state stream reads asteroid positions (read-only).
+	friend class ServerState;
+
 public:
 	// Constructor, to set up the collision set parameters.
 	AsteroidField();

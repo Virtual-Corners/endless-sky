@@ -29,6 +29,8 @@ target_sources(EndlessSkyTests PRIVATE
 	unit/src/helpers/datanode-factory.cpp
 	unit/src/helpers/logger-output.cpp
 	# server-mode hook: server-mode unit tests.
+	unit/src/server/test_protocol.cpp
+	# server-mode hook: server-mode unit tests.
 	unit/src/server/test_tickClock.cpp
 	unit/src/test_account.cpp
 	unit/src/test_angle.cpp

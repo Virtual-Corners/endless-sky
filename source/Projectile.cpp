@@ -28,7 +28,10 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "Weapon.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+
+// server-mode hook: <atomic>, included above, numbers projectiles for the state stream.
 
 using namespace std;
 
@@ -605,4 +608,22 @@ void Projectile::SetPhases(const Ship *ship)
 bool Projectile::ShouldExplode() const
 {
 	return isShipExplosion || (weapon->IsFused() && lifetime == 1);
+}
+
+
+
+// server-mode hook: see Projectile.h.
+uint32_t Projectile::StreamId() const
+{
+	return streamId;
+}
+
+
+
+// server-mode hook: projectiles are created off the main thread (in the
+// engine's calculation task), so the counter is atomic.
+uint32_t Projectile::NextStreamId()
+{
+	static atomic<uint32_t> next = 0;
+	return ++next;
 }

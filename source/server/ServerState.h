@@ -1,0 +1,75 @@
+/* ServerState.h
+Copyright (c) 2027 by Virtual Corners
+
+Endless Sky is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later version.
+
+Endless Sky is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with
+this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+class Body;
+class Engine;
+class PlayerInfo;
+class Sprite;
+class System;
+
+
+
+// Builds the world-state stream: SYSTEM, SPRITE, and SNAPSHOT frames (see
+// docs/server-protocol.md). It reads the engine's simulation, which must not be
+// running while it does (call Engine::Wait() first).
+class ServerState {
+public:
+	// Objects other than ships and stellar objects are sent only within this
+	// distance of the flagship.
+	static constexpr double NEARBY = 4000.;
+
+	// Append this tick's frames: a SYSTEM frame if the pilot entered a new
+	// system, SPRITE frames for sprites not yet described, then the SNAPSHOT.
+	void Write(uint64_t tick, const PlayerInfo &player, const Engine &engine, std::vector<std::string> &frames);
+
+
+private:
+	enum class Kind : uint8_t {
+		SHIP = 1,
+		STELLAR = 2,
+		MINABLE = 3,
+		ASTEROID = 4,
+		PROJECTILE = 5,
+		FLOTSAM = 6,
+	};
+
+	// An id for an object known by a shared pointer. A new object at a freed
+	// object's address gets a new id, since the old weak pointer has expired.
+	template<class T>
+	uint32_t SharedId(const std::shared_ptr<T> &object);
+	uint32_t SpriteId(const Sprite *sprite, std::vector<std::string> &frames);
+	// Add an object to the snapshot, unless it's full. Returns whether it was added.
+	bool AddObject(std::string &objects, uint16_t &count, uint32_t id, Kind kind, const Body &body,
+		std::vector<std::string> &frames);
+
+
+private:
+	const System *system = nullptr;
+	uint32_t nextId = 0;
+	std::map<const void *, std::pair<std::weak_ptr<const void>, uint32_t>> sharedIds;
+	std::map<uint32_t, uint32_t> projectileIds;
+	// Stellar objects and asteroids, by index, for the current system.
+	std::vector<uint32_t> stellarIds;
+	std::vector<uint32_t> asteroidIds;
+	std::map<const Sprite *, uint32_t> spriteIds;
+};

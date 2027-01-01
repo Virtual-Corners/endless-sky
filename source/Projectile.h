@@ -67,6 +67,10 @@ public:
 	// Ship explosion.
 	Projectile(const Point &position, const Angle &angle, const Weapon *weapon);
 
+	// server-mode hook: an id that's stable for the projectile's life (copies
+	// keep it), for the server-mode state stream.
+	uint32_t StreamId() const;
+
 	// Move the projectile. It may create effects or submunitions.
 	void Move(std::vector<Visual> &visuals, std::vector<Projectile> &projectiles);
 	// This projectile directly impacted something or exploded. Create hit effect visuals, if any.
@@ -124,6 +128,10 @@ private:
 
 
 private:
+	// server-mode hook: see StreamId().
+	static uint32_t NextStreamId();
+	uint32_t streamId = NextStreamId();
+
 	const Weapon *weapon = nullptr;
 	bool isShipExplosion = false;
 
