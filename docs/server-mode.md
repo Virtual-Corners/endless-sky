@@ -69,12 +69,13 @@ script
 	at 220 expect mission "<true name>"        # an active mission
 	at 220 expect condition "<name>" 1         # a condition's value
 	at 220 expect panels 3                     # how many panels are open (2 is landed with no shop open)
-	at 230 save                                # save the pilot; fails unless landed
+	at 230 save                                # ask Endless Sky to save the pilot; fails unless landed
+	at 240 land-on Earth                       # make a planet here the flagship's landing target
 ```
 
-Keys are single characters or `return`, `escape`, `space`, `tab`, `up`, and `down`. They go through the open panels the way a keyboard's do, so a script drives Endless Sky's own planet, trading, spaceport, and conversation panels.
+Keys are single characters or `return`, `escape`, `space`, `tab`, `up`, and `down`. They go through the open panels the way a keyboard's do, so a script drives Endless Sky's own planet, trading, spaceport, and conversation panels. Panels that build their selection zones while drawing (the outfitter and shipyard) ignore keyboard moves headless, and mouse clicks can't work, since click zones are built while drawing too.
 
-`tests/server/career.txt` runs a career loop headless with `Career Pilot`. It buys a ton of Food, takes off, and lands on Earth, which is when Endless Sky creates the missions it offers. In the spaceport it accepts James's last intro mission through its conversation, then takes off, lands again, and saves. `tests/server/career-reload.txt` then loads that save in a second server and checks the Food, the active mission, and the mission's conditions.
+`tests/server/career.txt` runs a career loop headless with `Career Pilot`. It buys a ton of Food, takes off, and lands on Earth, which is when Endless Sky creates the missions it offers (except on the first landing after a load). In the spaceport it accepts James's last intro mission through its conversation. Then it takes off, lands on Earth again, buys a second ton, and saves. `tests/server/career-reload.txt` loads that save in a second server and checks the Food, the active mission, and the mission's conditions. Endless Sky also saves on its own when landing and taking off, and server mode saves on exit while landed; the second ton, bought after the last landing, shows the last save was written.
 
 `tests/server/flight.txt` takes off from Earth, thrusts, and stops. `tests/server/landing.txt` takes off and lands again. The smoke tests run it twice, with the manifest and with images loaded the single-player way, and both must land on Earth. Take-off placement is random, so both runs pass Endless Sky's `--rngseed 7` and `--tq-threads 1` (the engine's worker threads have their own unseeded generators), and the flagship's reported position, velocity, and facing every 20 ticks must match exactly between the two.
 

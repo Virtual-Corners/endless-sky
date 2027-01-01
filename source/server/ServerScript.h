@@ -57,7 +57,9 @@ public:
 private:
 	struct Action {
 		uint64_t tick = 0;
-		enum class Type { KEY, COMMAND, EXPECT, REPORT, SAVE } type = Type::KEY;
+		enum class Type { KEY, COMMAND, EXPECT, REPORT, SAVE, LAND_ON } type = Type::KEY;
+		// For LAND_ON: the planet to make the flagship's landing target.
+		std::string planet;
 		int key = 0;
 		Command command;
 		uint64_t duration = 1;

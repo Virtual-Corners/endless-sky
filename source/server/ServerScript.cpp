@@ -27,6 +27,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../PlayerInfo.h"
 #include "ServerInput.h"
 #include "../Ship.h"
+#include "../StellarObject.h"
 #include "../System.h"
 #include "../UI.h"
 
@@ -128,6 +129,11 @@ bool ServerScript::Load(const filesystem::path &path, string &error)
 				action.type = Action::Type::REPORT;
 			else if(verb == "save" && node.Size() == 3)
 				action.type = Action::Type::SAVE;
+			else if(verb == "land-on" && node.Size() == 4)
+			{
+				action.type = Action::Type::LAND_ON;
+				action.planet = node.Token(3);
+			}
 			else if(verb == "expect" && node.Size() >= 4)
 			{
 				action.type = Action::Type::EXPECT;
@@ -172,15 +178,41 @@ void ServerScript::Step(uint64_t tick, UI &panels, MainPanel &mainPanel, const P
 		else if(action.type == Action::Type::SAVE)
 		{
 			// Endless Sky saves only while landed; a save in flight is a failed step.
+			// PlayerInfo::Save can still decline (a dead or unfinished pilot), so this
+			// logs a request; a reload is what shows the save.
 			if(player.GetPlanet() && panels.CanSave())
 			{
 				player.Save();
-				Logger::Log("script: tick " + to_string(action.tick) + " saved", Logger::Level::INFO);
+				Logger::Log("script: tick " + to_string(action.tick) + " save requested", Logger::Level::INFO);
 			}
 			else
 			{
-				Logger::Log("script: tick " + to_string(action.tick) + " save: FAIL (not landed)",
+				Logger::Log("script: tick " + to_string(action.tick) + " save: FAIL ("
+					+ (player.GetPlanet() ? "the open panels don't allow saving" : "not landed") + ")",
 					Logger::Level::ERROR);
+				++failures;
+			}
+		}
+		else if(action.type == Action::Type::LAND_ON)
+		{
+			// Make a planet in this system the flagship's landing target, so Endless Sky's
+			// land command goes there rather than to a planet it picks.
+			mainPanel.GetEngine().Wait();
+			const StellarObject *target = nullptr;
+			if(player.GetSystem())
+				for(const StellarObject &object : player.GetSystem()->Objects())
+					if(object.GetPlanet() && object.GetPlanet()->TrueName() == action.planet)
+						target = &object;
+			Ship *flagship = nullptr;
+			for(const shared_ptr<Ship> &ship : player.Ships())
+				if(ship.get() == player.Flagship())
+					flagship = ship.get();
+			if(target && flagship)
+				flagship->SetTargetStellar(target);
+			else
+			{
+				Logger::Log("script: tick " + to_string(action.tick) + " land-on " + action.planet
+					+ ": FAIL (no such planet here, or no flagship)", Logger::Level::ERROR);
 				++failures;
 			}
 		}
@@ -259,8 +291,12 @@ bool ServerScript::Check(const Action &action, UI &panels, MainPanel &mainPanel,
 	}
 	else if(want[0] == "cargo" && want.size() == 3)
 	{
-		// Tons of a commodity in the fleet's cargo.
-		actual = to_string(player.Cargo().Get(want[1]));
+		// Tons of a commodity the player owns: the pooled hold while landed plus
+		// each ship's own hold, where cargo moves on take-off.
+		int64_t tons = player.Cargo().Get(want[1]);
+		for(const shared_ptr<Ship> &ship : player.Ships())
+			tons += ship->Cargo().Get(want[1]);
+		actual = to_string(tons);
 		result = actual == want[2];
 	}
 	else if(want[0] == "mission" && want.size() == 2)
@@ -268,7 +304,9 @@ bool ServerScript::Check(const Action &action, UI &panels, MainPanel &mainPanel,
 		// An active mission, by its true name.
 		result = any_of(player.Missions().begin(), player.Missions().end(),
 			[&want](const Mission &mission) { return mission.TrueName() == want[1]; });
-		actual = to_string(player.Missions().size()) + " active";
+		for(const Mission &mission : player.Missions())
+			actual += (actual.empty() ? "" : ", ") + mission.TrueName();
+		actual = "active: " + (actual.empty() ? "none" : actual);
 	}
 	else if(want[0] == "condition" && want.size() == 3)
 	{

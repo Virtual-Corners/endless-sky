@@ -1,7 +1,9 @@
-# Loads the pilot that career.txt saved and checks what it did persisted.
+# Loads the pilot that career.txt saved and checks what it did persisted,
+# including the Food bought after the last landing.
 script
 	at 30 expect landed
-	at 30 expect cargo Food 1
+	at 30 expect planet Earth
+	at 30 expect cargo Food 2
 	at 30 expect mission "Delve Intro [3 Transport]"
 	at 30 expect condition "Delve Intro [3 Transport]: offered" 1
 	at 30 expect condition "Delve Intro [3 Transport]: active" 1
