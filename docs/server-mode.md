@@ -35,7 +35,9 @@ A data-only load leaves every sprite at zero size, but planet radii, landing, an
 - `--server-check-manifest` re-reads the images and fails on any difference. It then runs the game's own image load (with deferred ship and asteroid sprites forced) and checks every sprite's size and every collision mask against it. It also rebuilds every mask from the manifest and checks that it collides like the traced mask, on rays through and around it (this includes animated sprites).
 - `utils/server/server.Dockerfile` needs `--build-arg BUILD_ID=<git commit>`, since the build context has no `.git`. It builds the game, runs the tests, writes and checks the manifest, and packs it into a runtime image with the binary and `data/` but no images, sounds, or shaders. A mismatch fails the image build.
 
-One known difference from single-player is deliberate. Upstream computes a deferred sprite's area (used by optical tracking) from a buffer whose pixels were never read, so single-player's value for ships and asteroids is effectively arbitrary. The manifest records the intended value: the counted pixels.
+One known difference from single-player is deliberate. Upstream computes a deferred sprite's area (used by optical tracking) from a buffer whose pixels were never read. Large buffers usually come from fresh zeroed memory, so the area is 0 and the windowed game's later upload counts the real value; small buffers can reuse memory and keep a wrong value. The manifest records the intended value, the counted pixels, and the check leaves area out of the single-player comparison.
+
+The build ID covers tracked changes and the names of untracked files, not the content of plugin folders outside the repository. The manifest records plugin folder names only, so rebuild it whenever a plugin's images change.
 
 ## Building
 
@@ -62,7 +64,7 @@ script
 	at 210 report                              # logs the flagship position, velocity, and facing
 ```
 
-`tests/server/flight.txt` takes off from Earth, thrusts, and stops. `tests/server/landing.txt` takes off and lands again. The smoke tests run it twice, with the manifest and with images loaded the single-player way, and both must land on Earth. Take-off placement is random, so both runs pass Endless Sky's `--rngseed 7`, and the flagship's reported position, velocity, and facing every 20 ticks must match exactly between the two.
+`tests/server/flight.txt` takes off from Earth, thrusts, and stops. `tests/server/landing.txt` takes off and lands again. The smoke tests run it twice, with the manifest and with images loaded the single-player way, and both must land on Earth. Take-off placement is random, so both runs pass Endless Sky's `--rngseed 7` and `--tq-threads 1` (the engine's worker threads have their own unseeded generators), and the flagship's reported position, velocity, and facing every 20 ticks must match exactly between the two.
 
 ## Rules for changes to Endless Sky's own files
 

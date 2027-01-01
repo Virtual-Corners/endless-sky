@@ -127,7 +127,8 @@ OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/missing.txt" --server-ticks 
 head -n 1000 "${MANIFEST}" > "${MANIFEST_DIR}/cut.txt"
 sed '0,/^sprite\t/s/^\(sprite\t[^\t]*\t\)[0-9]*/\1-5/' "${MANIFEST}" > "${MANIFEST_DIR}/corrupt.txt"
 sed 's/^source\tresources$/source\tresources\nsource\tsome-plugin/' "${MANIFEST}" > "${MANIFEST_DIR}/plugin.txt"
-for BAD in cut:incomplete corrupt:"out of range" plugin:"other data sources"; do
+awk 'BEGIN{skip=0} /^sprite\tship\//{if(!done){skip=1; done=1; print; next}} /^sprite\t/{skip=0} skip&&(/^mask$/||/^outline\t/){next} {print}' "${MANIFEST}" > "${MANIFEST_DIR}/stripped.txt"
+for BAD in cut:incomplete corrupt:"out of range" plugin:"other data sources" stripped:"masks don't match"; do
 	OUTPUT=$(run_raw --server-manifest "${MANIFEST_DIR}/${BAD%%:*}.txt" --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 	[ "${STATUS}" -eq 1 ] && echo "${OUTPUT}" | grep -q "${BAD#*:}" \
 		&& pass "a ${BAD%%:*} manifest is refused" \
@@ -137,13 +138,15 @@ rm -rf "${CONFIG}"
 
 # Test 8: landing parity. The same landing script passes with the manifest and
 # with images loaded the single-player way, along the same flight path. Take-off
-# placement is random, so both runs use the same fixed seed (--rngseed).
+# placement is random, so both runs use the same fixed seed (--rngseed). The
+# engine's worker threads have their own unseeded generators, so both runs use
+# one worker thread.
 for MODE in manifest images; do
 	CONFIG=$(new_config)
 	if [ "${MODE}" = manifest ]; then
-		OUTPUT=$(run_server --rngseed 7 --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+		OUTPUT=$(run_server --rngseed 7 --tq-threads 1 --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 	else
-		OUTPUT=$(run_raw --rngseed 7 --server-load-images --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+		OUTPUT=$(run_raw --rngseed 7 --tq-threads 1 --server-load-images --server-script "${HERE}/landing.txt" --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 	fi
 	[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "script: 3 passed, 0 failed" \
 		&& pass "landed on Earth with ${MODE}" \

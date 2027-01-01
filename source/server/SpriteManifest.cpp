@@ -74,8 +74,9 @@ namespace {
 
 
 	// Limits a manifest must respect; anything outside them is corrupt.
-	const float MAX_SIZE = 100000.f;
-	const int MAX_FRAMES = 100000;
+	const float MAX_SIZE = 16384.f;
+	const int MAX_FRAMES = 4096;
+	const int64_t MAX_PIXELS = 1LL << 30;
 
 
 	// Name the loaded data sources the same way on every machine: the resource
@@ -271,8 +272,14 @@ namespace {
 		FrameMask *mask = nullptr;
 		bool ended = false;
 		// Check that a finished sprite has one mask per frame, or none.
+		string entryName;
 		auto checkEntry = [&]() {
-			return !entry || entry->masks.empty() || static_cast<int>(entry->masks.size()) == entry->frames;
+			if(!entry)
+				return true;
+			// Ship and asteroid sprites always carry one mask per frame.
+			if(IsMasked(entryName) && entry->frames > 0)
+				return static_cast<int>(entry->masks.size()) == entry->frames;
+			return entry->masks.empty() || static_cast<int>(entry->masks.size()) == entry->frames;
 		};
 		auto fail = [&](const string &why) {
 			error = path.string() + " line " + to_string(lineNumber) + ": " + why;
@@ -281,7 +288,7 @@ namespace {
 		while(getline(in, line))
 		{
 			++lineNumber;
-			if(line.empty())
+			if(line.empty() && lineNumber > 1)
 				continue;
 			const size_t tab = line.find('\t');
 			const string kind = line.substr(0, tab);
@@ -309,6 +316,7 @@ namespace {
 				if(manifest.sprites.contains(name))
 					return fail("sprite listed twice: " + name);
 				entry = &manifest.sprites[name];
+				entryName = name;
 				mask = nullptr;
 				const char *cursor = rest.c_str() + nameEnd + 1;
 				const char *end = rest.c_str() + rest.size();
@@ -316,8 +324,13 @@ namespace {
 						|| !ParseNumber(cursor, end, entry->frames) || !ParseNumber(cursor, end, entry->area)
 						|| cursor != end)
 					return fail("malformed sprite line");
+				// Sizes are whole pixels, and the buffer Load() sizes from them must
+				// fit in an int.
+				const int64_t pixels = static_cast<int64_t>(entry->width) * static_cast<int64_t>(entry->height)
+					* max(entry->frames, 1);
 				if(entry->width < 0.f || entry->width > MAX_SIZE || entry->height < 0.f || entry->height > MAX_SIZE
-						|| entry->frames < 0 || entry->frames > MAX_FRAMES || entry->area < 0.)
+						|| entry->width != floor(entry->width) || entry->height != floor(entry->height)
+						|| entry->frames < 0 || entry->frames > MAX_FRAMES || entry->area < 0. || pixels > MAX_PIXELS)
 					return fail("sprite values out of range: " + name);
 			}
 			else if(kind == "mask")
@@ -575,6 +588,11 @@ bool SpriteManifest::Compare(const filesystem::path &path, string &report)
 		const Sprite *sprite = SpriteSet::Get(name);
 		if(sprite->Width() != entry.width || sprite->Height() != entry.height)
 			note("size differs from the game's image load: " + name);
+		// A fully loaded sprite's frame count is reset when uploads are prevented,
+		// so masked sprites prove their frames through one mask per frame below.
+		if(!IsMasked(name) && sprite->Frames() != entry.frames)
+			note("frame count differs from the game's image load: " + name + " (game "
+				+ to_string(sprite->Frames()) + ", manifest " + to_string(entry.frames) + ")");
 		if(!IsMasked(name) || !sprite->HasDimensions())
 			continue;
 		const vector<Mask> &game = GameData::GetMaskManager().GetMasks(sprite, Point(1., 1.));

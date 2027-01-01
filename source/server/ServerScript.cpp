@@ -274,7 +274,7 @@ void ServerScript::Report(const Action &action, MainPanel &mainPanel, const Play
 	if(flagship && !player.GetPlanet())
 	{
 		char buffer[200];
-		snprintf(buffer, sizeof(buffer), "%.9g %.9g velocity %.9g %.9g facing %.9g",
+		snprintf(buffer, sizeof(buffer), "%.17g %.17g velocity %.17g %.17g facing %.17g",
 			flagship->Position().X(), flagship->Position().Y(), flagship->Velocity().X(),
 			flagship->Velocity().Y(), flagship->Facing().Degrees());
 		text = buffer;
