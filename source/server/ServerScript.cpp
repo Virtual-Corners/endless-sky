@@ -1,0 +1,260 @@
+/* ServerScript.cpp
+Copyright (c) 2027 by Virtual Corners
+
+Endless Sky is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later version.
+
+Endless Sky is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with
+this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#include "ServerScript.h"
+
+#include "../DataFile.h"
+#include "../DataNode.h"
+#include "../Engine.h"
+#include "../Logger.h"
+#include "../MainPanel.h"
+#include "../Planet.h"
+#include "../PlayerInfo.h"
+#include "../Ship.h"
+#include "../System.h"
+#include "../UI.h"
+
+#include <algorithm>
+#include <charconv>
+#include <locale>
+#include <map>
+#include <sstream>
+
+using namespace std;
+
+namespace {
+	// Parse a whole token as a number, independent of the C locale. Floating-point
+	// from_chars isn't in Apple's libc++ or in GCC 10, which CI builds with.
+	bool ParseDouble(const string &text, double &value)
+	{
+		istringstream in(text);
+		in.imbue(locale::classic());
+		in >> value;
+		return !in.fail() && in.peek() == char_traits<char>::eof();
+	}
+
+
+	// Keys a script can press by name; any other single character presses itself.
+	const map<string, int> NAMED_KEYS = {
+		{"return", SDLK_RETURN},
+		{"escape", SDLK_ESCAPE},
+		{"space", SDLK_SPACE},
+		{"tab", SDLK_TAB},
+	};
+
+
+	void SendKey(UI &panels, int key, bool down)
+	{
+		SDL_Event event{};
+#ifdef ES_USE_SDL3
+		event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+		event.key.key = key;
+		event.key.down = down;
+#else
+		event.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+		event.key.keysym.sym = key;
+		event.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+#endif
+		panels.Handle(event);
+	}
+
+
+	// Scripts stay far below this, so tick sums can never overflow.
+	constexpr uint64_t MAX_TICKS = 1000000000;
+
+	// Parse a whole number of ticks, rejecting signs, fractions, and junk.
+	bool ParseTicks(const string &text, uint64_t &ticks)
+	{
+		const auto [end, status] = from_chars(text.data(), text.data() + text.size(), ticks);
+		return status == errc() && end == text.data() + text.size() && ticks <= MAX_TICKS;
+	}
+}
+
+
+
+bool ServerScript::Load(const filesystem::path &path, string &error)
+{
+	DataFile file(path);
+	for(const DataNode &root : file)
+	{
+		if(root.Token(0) != "script")
+			continue;
+		for(const DataNode &node : root)
+		{
+			Action action;
+			action.line = static_cast<int>(actions.size()) + 1;
+			if(node.Size() < 3 || node.Token(0) != "at" || !ParseTicks(node.Token(1), action.tick))
+			{
+				error = "step " + to_string(action.line) + ": expected \"at <tick> <key|command|expect> ...\"";
+				return false;
+			}
+			const string &verb = node.Token(2);
+			if(verb == "key" && node.Size() == 4)
+			{
+				action.type = Action::Type::KEY;
+				const string &name = node.Token(3);
+				auto it = NAMED_KEYS.find(name);
+				if(it != NAMED_KEYS.end())
+					action.key = it->second;
+				else if(name.size() == 1)
+					action.key = static_cast<unsigned char>(name[0]);
+				else
+				{
+					error = "step " + to_string(action.line) + ": unknown key \"" + name + "\"";
+					return false;
+				}
+			}
+			else if(verb == "command" && (node.Size() == 4 || node.Size() == 5))
+			{
+				action.type = Action::Type::COMMAND;
+				action.command = Command(node.Token(3));
+				if(!action.command)
+				{
+					error = "step " + to_string(action.line) + ": unknown command \"" + node.Token(3) + "\"";
+					return false;
+				}
+				if(node.Size() == 5)
+				{
+					if(!ParseTicks(node.Token(4), action.duration) || !action.duration)
+					{
+						error = "step " + to_string(action.line) + ": the duration must be at least 1 tick";
+						return false;
+					}
+				}
+			}
+			else if(verb == "expect" && node.Size() >= 4)
+			{
+				action.type = Action::Type::EXPECT;
+				for(int i = 3; i < node.Size(); ++i)
+					action.expectation.push_back(node.Token(i));
+			}
+			else
+			{
+				error = "step " + to_string(action.line) + ": unknown or malformed step \"" + verb + "\"";
+				return false;
+			}
+			actions.push_back(std::move(action));
+		}
+	}
+	if(actions.empty())
+	{
+		error = "the script has no steps";
+		return false;
+	}
+	stable_sort(actions.begin(), actions.end(),
+		[](const Action &a, const Action &b) { return a.tick < b.tick; });
+	for(const Action &action : actions)
+		lastTick = max(lastTick, action.tick + (action.type == Action::Type::COMMAND ? action.duration : 0));
+	return true;
+}
+
+
+
+void ServerScript::Step(uint64_t tick, UI &panels, MainPanel &mainPanel, const PlayerInfo &player)
+{
+	for( ; next < actions.size() && actions[next].tick <= tick; ++next)
+	{
+		const Action &action = actions[next];
+		if(action.type == Action::Type::KEY)
+		{
+			SendKey(panels, action.key, true);
+			SendKey(panels, action.key, false);
+		}
+		else if(action.type == Action::Type::COMMAND)
+			holds.push_back({action.command, tick + action.duration});
+		else if(Check(action, panels, mainPanel, player))
+			++passes;
+		else
+			++failures;
+	}
+
+	holds.erase(remove_if(holds.begin(), holds.end(),
+		[tick](const Hold &hold) { return hold.untilTick <= tick; }), holds.end());
+	if(!holds.empty())
+	{
+		// The engine must finish its current step before it takes new commands.
+		Engine &engine = mainPanel.GetEngine();
+		engine.Wait();
+		for(const Hold &hold : holds)
+			engine.GiveCommand(hold.command);
+	}
+}
+
+
+
+bool ServerScript::IsDone(uint64_t tick) const
+{
+	return next >= actions.size() && tick >= lastTick;
+}
+
+
+
+int ServerScript::Failures() const
+{
+	return failures;
+}
+
+
+
+int ServerScript::Passes() const
+{
+	return passes;
+}
+
+
+
+bool ServerScript::Check(const Action &action, UI &panels, MainPanel &mainPanel, const PlayerInfo &player) const
+{
+	const vector<string> &want = action.expectation;
+	const Ship *flagship = player.Flagship();
+	const bool inFlight = !player.GetPlanet() && panels.IsTop(&mainPanel);
+	const double speed = flagship ? flagship->Velocity().Length() : 0.;
+
+	bool result = false;
+	string actual;
+	if(want[0] == "landed")
+		result = player.GetPlanet();
+	else if(want[0] == "flying")
+		result = inFlight;
+	else if(want[0] == "moving")
+		result = inFlight && flagship && speed > .01;
+	else if(want[0] == "faster-than" && want.size() == 2)
+	{
+		double minimum = 0.;
+		result = inFlight && flagship && ParseDouble(want[1], minimum) && speed > minimum;
+	}
+	else if(want[0] == "stopped")
+		result = inFlight && flagship && speed <= .01;
+	else if(want[0] == "planet" && want.size() == 2)
+	{
+		actual = player.GetPlanet() ? player.GetPlanet()->TrueName() : "none";
+		result = actual == want[1];
+	}
+	else if(want[0] == "system" && want.size() == 2)
+	{
+		actual = player.GetSystem() ? player.GetSystem()->TrueName() : "none";
+		result = actual == want[1];
+	}
+	else
+		actual = "unknown expectation";
+
+	string description;
+	for(const string &word : want)
+		description += (description.empty() ? "" : " ") + word;
+	Logger::Log("script: tick " + to_string(action.tick) + " expect " + description + ": "
+		+ (result ? "pass" : "FAIL") + (actual.empty() ? "" : " (actual: " + actual + ")")
+		+ " speed " + to_string(speed), result ? Logger::Level::INFO : Logger::Level::ERROR);
+	return result;
+}
