@@ -38,11 +38,11 @@ namespace Protocol {
 		AUTH = 0x02,
 		READY = 0x03,
 		PING = 0x10,
-		COMMAND = 0x30,
 		PONG = 0x11,
 		SPRITE = 0x20,
 		SNAPSHOT = 0x21,
 		SYSTEM = 0x22,
+		COMMAND = 0x30,
 		ERROR = 0x7F,
 	};
 

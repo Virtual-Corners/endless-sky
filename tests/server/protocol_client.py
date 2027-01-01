@@ -376,7 +376,7 @@ class Pilot:
         return self.last
 
     def take_off(self):
-        self.hold(1, 0)
+        # Pressed at once, before the planet screen has opened: the press waits for it.
         return self.hold(20, BIT["TAKE_OFF"], until=lambda s: not s.landed and s.ship()) is not None
 
     def close(self):
@@ -466,8 +466,11 @@ def scenario_flight_commands():
         result(status == 0, f"flight commands: server mode exits 0 on disconnect (exit {status})")
 
 
-def scenario_jump(fleet):
-    name = "fleet jump" if fleet else "jump"
+JUMP_TIMES = []
+
+
+def scenario_jump(fleet, shifted=False):
+    name = ("fleet jump (SHIFT+JUMP)" if shifted else "fleet jump") if fleet else "jump"
     try:
         pilot = Pilot(name)
     except (RuntimeError, OSError, EOFError) as error:
@@ -476,16 +479,33 @@ def scenario_jump(fleet):
     try:
         result(pilot.take_off(), f"{name}: TAKE_OFF leaves the planet")
         pilot.hold(1, 0)
-        key = BIT["FLEET_JUMP"] if fleet else BIT["JUMP"]
-        if fleet:
+        key = (BIT["SHIFT"] | BIT["JUMP"] if shifted else BIT["FLEET_JUMP"]) if fleet else BIT["JUMP"]
+        if fleet and shifted:
+            # The engine turns SHIFT+JUMP into a fleet jump; like a held JUMP, it
+            # waits while held and jumps on release.
+            pilot.hold(0.5, key)
+            arrived = pilot.hold(90, 0, until=lambda s: pilot.systems[-1:] == ["Alpha Centauri"])
+        elif fleet:
             # Fleet jump is a press: the flagship waits for its escorts, then jumps.
+            pressed = time.time()
             pilot.press(key)
             arrived = pilot.hold(90, 0, until=lambda s: pilot.systems[-1:] == ["Alpha Centauri"])
+            if arrived:
+                # The control for the held-JUMP check: how long a jump that
+                # doesn't wait takes from a standing start after take-off.
+                JUMP_TIMES.append(time.time() - pressed)
         else:
-            # A held JUMP waits (the engine sends WAIT); releasing it jumps.
-            early = pilot.hold(4, key, until=lambda s: pilot.systems[-1:] != ["Sol"])
-            result(early is None, "held JUMP waits while the key is held")
+            # A held JUMP waits (the engine sends WAIT); releasing it jumps. The
+            # key is held longer than the fleet jump's press-to-arrival time, so a
+            # jump that ignored the hold would have left Sol.
+            held_for = max(JUMP_TIMES + [10.0]) + 2
+            early = pilot.hold(held_for, key, until=lambda s: pilot.systems[-1:] != ["Sol"])
+            released = time.time()
             arrived = pilot.hold(90, 0, until=lambda s: pilot.systems[-1:] == ["Alpha Centauri"])
+            took = time.time() - released
+            result(early is None and arrived is not None and JUMP_TIMES,
+                f"held JUMP waits while the key is held ({held_for:.1f} s held, longer than a pressed jump's"
+                f" {JUMP_TIMES and JUMP_TIMES[0]:.1f} s; arrival {took:.1f} s after release)")
         result(arrived is not None, f"{name} reaches Alpha Centauri along the travel plan (systems {pilot.systems})")
         if arrived and fleet:
             barge = pilot.sprites.get(arrived.ship()[2]) if arrived.ship() else None
@@ -532,6 +552,9 @@ refused("an unknown message type is refused after AUTH",
     lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(frame(0x55))), "unexpected message")
 refused("a COMMAND holding a reserved key bit is refused",
     lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(1 << 40))), "reserved key bits")
+refused("a COMMAND holding AMMO is refused in version 1",
+    lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["AMMO"]))),
+    "reserved key bits")
 refused("a COMMAND holding HAIL is refused in version 1",
     lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(command(BIT["HAIL"]))),
     "reserved key bits")
@@ -542,8 +565,9 @@ refused("a malformed COMMAND is refused",
     lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(frame(COMMAND, b"\x01"))),
     "malformed COMMAND")
 scenario_flight_commands()
-scenario_jump(False)
 scenario_jump(True)
+scenario_jump(False)
+scenario_jump(True, shifted=True)
 scenario_timeout()
 scenario_no_token()
 sys.exit(1 if FAILED else 0)

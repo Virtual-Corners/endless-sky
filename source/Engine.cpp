@@ -2530,7 +2530,7 @@ void Engine::HandleMouseInput(Command &activeCommands)
 	{
 		const Ship *flagship = player.Flagship();
 		const Point origin = flagship ? flagship->Position() : camera.Center();
-		ai.SetMousePosition(ServerInput::HasAim() ? ServerInput::Aim() - origin : Point());
+		ai.SetMousePosition(ServerInput::HasAim(ServerInput::Clock::now()) ? ServerInput::Aim() - origin : Point());
 	}
 	else
 	{

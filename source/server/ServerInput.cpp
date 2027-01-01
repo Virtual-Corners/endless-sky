@@ -76,7 +76,7 @@ void ServerInput::Reset()
 
 uint64_t ServerInput::HeldBits(Clock::time_point now)
 {
-	if(!everUpdated || now - updated > STALE_AFTER)
+	if(!everUpdated || now - updated >= STALE_AFTER)
 		return 0;
 	return held;
 }
@@ -90,9 +90,11 @@ Command ServerInput::Held(Clock::time_point now)
 
 
 
-bool ServerInput::HasAim()
+bool ServerInput::HasAim(Clock::time_point now)
 {
-	return hasAim;
+	// A stale aim point is dropped like stale keys, so a silent controller
+	// can't leave the ship steering or aiming at its last point.
+	return hasAim && everUpdated && now - updated < STALE_AFTER;
 }
 
 

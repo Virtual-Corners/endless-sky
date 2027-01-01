@@ -43,8 +43,10 @@ namespace ServerInput {
 		BIT_COUNT
 	};
 	// BOARD and HAIL open screens (boarding, hailing) that a controller can't
-	// close until server mode surfaces panels, so version 1 refuses them.
-	constexpr uint64_t VALID_BITS = ((uint64_t(1) << BIT_COUNT) - 1) & ~(uint64_t(1) << BOARD) & ~(uint64_t(1) << HAIL);
+	// close until server mode surfaces panels, and AMMO is a main-panel key the
+	// engine never reads, so version 1 refuses all three.
+	constexpr uint64_t VALID_BITS = ((uint64_t(1) << BIT_COUNT) - 1)
+		& ~(uint64_t(1) << BOARD) & ~(uint64_t(1) << HAIL) & ~(uint64_t(1) << AMMO);
 	// A bitmask with no update for this long counts as all keys released.
 	constexpr std::chrono::milliseconds STALE_AFTER{250};
 
@@ -55,11 +57,11 @@ namespace ServerInput {
 	void Set(uint64_t bits, bool hasAim, Point aim, Clock::time_point now);
 	// Forget all input (no controller).
 	void Reset();
-	// The held bits as of now: none if the last update is older than STALE_AFTER.
+	// The held bits as of now: none if the last update is STALE_AFTER old or more.
 	uint64_t HeldBits(Clock::time_point now);
 	Command Held(Clock::time_point now);
-	// The last aim point, if the controller sent one with its latest input.
-	bool HasAim();
+	// Whether the latest input, if not stale, carried an aim point.
+	bool HasAim(Clock::time_point now);
 	Point Aim();
 
 	// Send a key press and release through the active panels, exactly as a

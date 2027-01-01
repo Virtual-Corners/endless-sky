@@ -60,6 +60,7 @@ TEST_CASE( "Wire bits map to the engine's commands", "[serverInput]" ) {
 	}
 	CHECK_FALSE( ServerInput::VALID_BITS & Wire(ServerInput::BOARD) );
 	CHECK_FALSE( ServerInput::VALID_BITS & Wire(ServerInput::HAIL) );
+	CHECK_FALSE( ServerInput::VALID_BITS & Wire(ServerInput::AMMO) );
 	CHECK( ServerInput::VALID_BITS & Wire(ServerInput::TAKE_OFF) );
 	CHECK_FALSE( ServerInput::VALID_BITS >> ServerInput::BIT_COUNT );
 }
@@ -69,18 +70,22 @@ TEST_CASE( "Held keys go stale", "[serverInput]" ) {
 	const Clock::time_point start{};
 	CHECK( ServerInput::HeldBits(start) == 0 );
 	ServerInput::Set(Wire(ServerInput::FORWARD), false, Point(), start);
-	CHECK( ServerInput::HeldBits(start + std::chrono::milliseconds(250)) == Wire(ServerInput::FORWARD) );
-	CHECK( ServerInput::HeldBits(start + std::chrono::milliseconds(251)) == 0 );
+	// No update for 250 ms counts as all keys released.
+	CHECK( ServerInput::HeldBits(start + std::chrono::milliseconds(249)) == Wire(ServerInput::FORWARD) );
+	CHECK( ServerInput::HeldBits(start + std::chrono::milliseconds(250)) == 0 );
 	CHECK( Same(ServerInput::Held(start), Command::FORWARD) );
-	CHECK_FALSE( ServerInput::HasAim() );
+	CHECK_FALSE( ServerInput::HasAim(start) );
 	// Bits beyond the protocol's are dropped.
 	ServerInput::Set(~uint64_t(0), true, Point(3., 4.), start);
 	CHECK( ServerInput::HeldBits(start) == ServerInput::VALID_BITS );
-	CHECK( ServerInput::HasAim() );
+	CHECK( ServerInput::HasAim(start) );
 	CHECK( ServerInput::Aim().X() == 3. );
-	// A later input without an aim point clears it, but the last point is kept.
+	// The aim point goes stale with the keys.
+	CHECK( ServerInput::HasAim(start + std::chrono::milliseconds(249)) );
+	CHECK_FALSE( ServerInput::HasAim(start + std::chrono::milliseconds(250)) );
+	// A later input without an aim point clears it.
 	ServerInput::Set(0, false, Point(), start);
-	CHECK_FALSE( ServerInput::HasAim() );
+	CHECK_FALSE( ServerInput::HasAim(start) );
 	ServerInput::Reset();
 	CHECK( ServerInput::HeldBits(start) == 0 );
 }

@@ -377,6 +377,7 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		TickClock::Clock::time_point lastReport = TickClock::Clock::now();
 		bool controllerClosed = false;
 		bool takeOffHeld = false;
+		bool takeOffPending = false;
 		ServerInput::Reset();
 		while(!stopRequested && !gamePanels.IsDone())
 		{
@@ -398,13 +399,29 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 			}
 			if(options.port)
 			{
-				// Take off on a new TAKE_OFF press while landed, through the planet
-				// panel's own depart key, so its checks run as in single-player.
+				// Take off on a TAKE_OFF press while landed, through the planet
+				// panel's own depart key, so its checks run as in single-player. The
+				// press waits while held until the planet panel is on top (it opens a
+				// step after landing), and never goes to another panel, such as a
+				// mission dialog, where 'd' means something else.
 				const bool takeOff = ServerInput::HeldBits(ServerInput::Clock::now())
 					& (uint64_t(1) << ServerInput::TAKE_OFF);
-				if(takeOff && !takeOffHeld && player.GetPlanet() && !gamePanels.IsTop(mainPanel.get()))
-					ServerInput::PressKey(gamePanels, 'd');
+				if(!takeOff)
+					takeOffPending = false;
+				else if(!takeOffHeld)
+					takeOffPending = true;
 				takeOffHeld = takeOff;
+				// The build has no RTTI, so the planet panel is found by place: while
+				// landed, the main panel pushes it directly on top of itself, and every
+				// other screen (outfitter, dialogs, conversations) goes above it.
+				const auto &stack = gamePanels.Stack();
+				const bool planetPanelOnTop = stack.size() == 2 && stack[0] == mainPanel
+					&& gamePanels.IsTop(stack[1].get());
+				if(takeOffPending && player.GetPlanet() && planetPanelOnTop)
+				{
+					ServerInput::PressKey(gamePanels, 'd');
+					takeOffPending = false;
+				}
 			}
 			queue.ProcessSyncTasks();
 			// Sprites the game loads on demand (only when images are loaded).
