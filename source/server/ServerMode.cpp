@@ -203,7 +203,8 @@ namespace {
 		double total = 0.;
 		for(double time : times)
 			total += time;
-		const size_t p99 = min(times.size() - 1, times.size() * 99 / 100);
+		// Nearest rank: the smallest time at or above 99% of the samples.
+		const size_t p99 = (times.size() * 99 + 99) / 100 - 1;
 		return "mean " + to_string(total / times.size()) + ", p99 " + to_string(times[p99])
 			+ ", max " + to_string(times.back());
 	}
@@ -419,8 +420,12 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		ServerInput::Reset();
 		// Per-tick work, from the start of a tick to its sleep. CPU time is the
 		// whole process's (every thread), as std::clock reports it on Linux.
+		// The first ticks after loading are skipped, since they include one-time
+		// work; the whole run's CPU is logged separately.
+		constexpr uint64_t STATS_SKIP_TICKS = 300;
 		vector<double> tickWall;
 		vector<double> tickCpu;
+		const clock_t runCpuStart = std::clock();
 		while(!stopRequested && !gamePanels.IsDone())
 		{
 			const TickClock::Clock::time_point tickStart = TickClock::Clock::now();
@@ -496,7 +501,7 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 			}
 
 			const TickClock::Clock::time_point now = TickClock::Clock::now();
-			if(options.tickStats)
+			if(options.tickStats && clock.Ticks() >= STATS_SKIP_TICKS)
 			{
 				tickWall.push_back(Milliseconds(now - tickStart));
 				tickCpu.push_back(1000. * static_cast<double>(std::clock() - tickCpuStart) / CLOCKS_PER_SEC);
@@ -519,8 +524,13 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		LogOverruns(clock);
 		if(options.tickStats)
 		{
-			Log("tick stats: " + to_string(tickWall.size()) + " ticks; wall ms " + Summary(tickWall)
+			const double runCpu = static_cast<double>(std::clock() - runCpuStart) / CLOCKS_PER_SEC;
+			const double runWall = chrono::duration<double>(TickClock::Clock::now() - simStart).count();
+			Log("tick stats: " + to_string(tickWall.size()) + " ticks after the first "
+				+ to_string(STATS_SKIP_TICKS) + "; wall ms " + Summary(tickWall)
 				+ "; CPU ms " + Summary(tickCpu) + ".");
+			Log("run CPU: " + to_string(runCpu) + " s in " + to_string(runWall) + " s, "
+				+ to_string(runWall > 0. ? runCpu / runWall : 0.) + " of a core.");
 			Log("memory: resident " + ProcessStatus("VmRSS") + ", peak " + ProcessStatus("VmHWM") + ".");
 		}
 		if(controllerClosed)

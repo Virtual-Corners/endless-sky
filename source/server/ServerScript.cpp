@@ -441,14 +441,15 @@ bool ServerScript::Check(const Action &action, UI &panels, MainPanel &mainPanel,
 	}
 	else if(want[0] == "spawned-alive-at-least" && want.size() == 2)
 	{
-		// How many spawned ships are still in play (not destroyed), with the
-		// count for each government so a log shows whether both sides remain.
+		// How many spawned ships are still fighting: not destroyed or disabled, and
+		// in the player's system (a fighter in its carrier's bay is in none). The
+		// log adds the count for each government and how many have been lost.
 		int alive = 0;
 		map<string, int> byGovernment;
 		for(const weak_ptr<Ship> &weak : spawned)
 		{
 			const shared_ptr<Ship> ship = weak.lock();
-			if(!ship || ship->IsDestroyed())
+			if(!ship || ship->IsDestroyed() || ship->IsDisabled() || ship->GetSystem() != player.GetSystem())
 				continue;
 			++alive;
 			++byGovernment[ship->GetGovernment() ? ship->GetGovernment()->TrueName() : "none"];
@@ -456,6 +457,7 @@ bool ServerScript::Check(const Action &action, UI &panels, MainPanel &mainPanel,
 		actual = to_string(alive);
 		for(const auto &[government, count] : byGovernment)
 			actual += ", " + government + " " + to_string(count);
+		actual += "; lost or docked " + to_string(static_cast<int>(spawned.size()) - alive);
 		int minimum = 0;
 		const auto parsed = from_chars(want[1].data(), want[1].data() + want[1].size(), minimum);
 		result = parsed.ec == errc() && alive >= minimum;
