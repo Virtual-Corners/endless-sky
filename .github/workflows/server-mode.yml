@@ -1,0 +1,70 @@
+# Server mode: builds the headless server and runs its tests on every pull
+# request, whatever its base branch, so stacked pull requests are checked too.
+name: Server mode
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # The release image: its build stage compiles in Release, runs the unit
+  # suite and tests/server/run_server_tests.sh (which also checks that the
+  # binary has no protocol debug printer), and writes and checks the sprite
+  # manifest. The runtime stage fails if a shared library is missing.
+  image:
+    name: Server image (Release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@v5
+    - name: Build the server image
+      run: >
+        docker build --progress=plain
+        --build-arg BUILD_ID=${{ github.event.pull_request.head.sha || github.sha }}
+        -t endless-sky-server -f utils/server/server.Dockerfile .
+    # The runtime image alone (no build tools, no images): load the test pilot
+    # and run one second of simulation.
+    - name: Run the image for 60 ticks
+      run: |
+        docker run --rm -v "$PWD/tests/server/config:/config-template:ro" --entrypoint /bin/sh \
+          endless-sky-server -c '
+          set -e
+          cp -r /config-template "$HOME/config"
+          echo "$HOME/config/saves/Server Pilot.txt" > "$HOME/config/recent.txt"
+          /opt/endless-sky/endless-sky --server --resources /opt/endless-sky --config "$HOME/config" \
+            --server-manifest /opt/endless-sky/sprite-manifest.txt --server-ticks 60' 2>&1 | tee run.log
+        grep -q "stopped after 60 ticks" run.log
+
+  # Debug build with Endless Sky's sanitizers (AddressSanitizer and
+  # UndefinedBehaviorSanitizer): the unit suite, with the protocol parser's
+  # fuzz pass, and the server-mode tests.
+  sanitizers:
+    name: Sanitizers (Debug)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+    - uses: actions/checkout@v5
+    - name: Build the build environment
+      run: docker build --progress=plain -t es-build -f utils/server/build.Dockerfile utils/server
+    - name: Build and test
+      run: >
+        docker run --rm
+        -e ES_SERVER_BUILD_ID=${{ github.event.pull_request.head.sha || github.sha }}
+        -e UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+        -v "${{ github.workspace }}:/src" es-build bash -c '
+        set -e;
+        cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DES_USE_VCPKG=OFF;
+        ninja -C /build;
+        /build/tests/endless-sky-tests;
+        bash /src/tests/server/run_server_tests.sh /build/endless-sky /src'
