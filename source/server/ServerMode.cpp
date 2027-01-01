@@ -39,17 +39,21 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "TickClock.h"
 #include "../UI.h"
 
+#include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 using namespace std;
 
@@ -87,6 +91,8 @@ namespace {
 		uint16_t port = 0;
 		uint64_t connectTimeout = 30;
 		bool debugProtocol = false;
+		// Log how long each tick took (wall and CPU time) when the run ends.
+		bool tickStats = false;
 	};
 
 
@@ -163,6 +169,8 @@ namespace {
 				if(options.connectTimeout > 3600)
 					throw runtime_error("--server-connect-timeout must be at most 3600 seconds");
 			}
+			else if(!strcmp(*it, "--server-tick-stats"))
+				options.tickStats = true;
 #ifdef ES_SERVER_PROTOCOL_DEBUG
 			else if(!strcmp(*it, "--server-debug-protocol"))
 				options.debugProtocol = true;
@@ -183,6 +191,36 @@ namespace {
 	double Milliseconds(TickClock::Clock::duration duration)
 	{
 		return chrono::duration<double, milli>(duration).count();
+	}
+
+
+	// The mean, 99th percentile, and largest of a set of times, in ms.
+	string Summary(vector<double> times)
+	{
+		if(times.empty())
+			return "none";
+		sort(times.begin(), times.end());
+		double total = 0.;
+		for(double time : times)
+			total += time;
+		const size_t p99 = min(times.size() - 1, times.size() * 99 / 100);
+		return "mean " + to_string(total / times.size()) + ", p99 " + to_string(times[p99])
+			+ ", max " + to_string(times.back());
+	}
+
+
+	// A line from /proc/self/status (Linux), such as "VmRSS", or "unknown".
+	string ProcessStatus(const string &key)
+	{
+		ifstream status("/proc/self/status");
+		string line;
+		while(getline(status, line))
+			if(!line.compare(0, key.size() + 1, key + ":"))
+			{
+				const size_t start = line.find_first_not_of(" \t", key.size() + 1);
+				return start == string::npos ? "unknown" : line.substr(start);
+			}
+		return "unknown";
 	}
 
 
@@ -379,8 +417,14 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		bool takeOffHeld = false;
 		bool takeOffPending = false;
 		ServerInput::Reset();
+		// Per-tick work, from the start of a tick to its sleep. CPU time is the
+		// whole process's (every thread), as std::clock reports it on Linux.
+		vector<double> tickWall;
+		vector<double> tickCpu;
 		while(!stopRequested && !gamePanels.IsDone())
 		{
+			const TickClock::Clock::time_point tickStart = TickClock::Clock::now();
+			const clock_t tickCpuStart = std::clock();
 			if(options.port)
 			{
 				string error;
@@ -452,6 +496,11 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 			}
 
 			const TickClock::Clock::time_point now = TickClock::Clock::now();
+			if(options.tickStats)
+			{
+				tickWall.push_back(Milliseconds(now - tickStart));
+				tickCpu.push_back(1000. * static_cast<double>(std::clock() - tickCpuStart) / CLOCKS_PER_SEC);
+			}
 			const TickClock::Clock::time_point wake = now + clock.EndTick(now);
 
 			// Report overruns at most once a second so a slow box doesn't flood the log.
@@ -468,6 +517,12 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 			this_thread::sleep_until(wake);
 		}
 		LogOverruns(clock);
+		if(options.tickStats)
+		{
+			Log("tick stats: " + to_string(tickWall.size()) + " ticks; wall ms " + Summary(tickWall)
+				+ "; CPU ms " + Summary(tickCpu) + ".");
+			Log("memory: resident " + ProcessStatus("VmRSS") + ", peak " + ProcessStatus("VmHWM") + ".");
+		}
 		if(controllerClosed)
 			Log("the controller disconnected.");
 

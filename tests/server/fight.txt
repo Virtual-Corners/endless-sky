@@ -1,0 +1,21 @@
+# A sustained large fight for load measurements (memm). Take off from Earth,
+# then place Republic and pirate fleets in Sol through Endless Sky's own NPC
+# code, with a new pirate wave every 700 ticks so the fighting doesn't end.
+# They fight each other and the player's fleet. Run with --server-ticks 3600
+# and --server-tick-stats.
+script
+	at 30 key d
+	at 150 expect flying
+	at 160 spawn Republic "Large Republic" 2
+	at 160 spawn Pirate "Large Northern Pirates" 3
+	at 170 expect spawned-alive-at-least 10
+	at 850 expect spawned-alive-at-least 10
+	at 860 spawn Pirate "Large Northern Pirates" 3
+	at 1550 expect spawned-alive-at-least 10
+	at 1560 spawn Republic "Large Republic" 1
+	at 1560 spawn Pirate "Large Northern Pirates" 3
+	at 2250 expect spawned-alive-at-least 10
+	at 2260 spawn Pirate "Large Northern Pirates" 3
+	at 2950 expect spawned-alive-at-least 10
+	at 2960 spawn Pirate "Large Northern Pirates" 3
+	at 3590 expect spawned-alive-at-least 10

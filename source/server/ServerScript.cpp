@@ -20,15 +20,18 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../DataFile.h"
 #include "../DataNode.h"
 #include "../Engine.h"
+#include "../Government.h"
 #include "../Logger.h"
 #include "../MainPanel.h"
 #include "../Mission.h"
+#include "../NPC.h"
 #include "../Planet.h"
 #include "../PlayerInfo.h"
 #include "ServerInput.h"
 #include "../Ship.h"
 #include "../StellarObject.h"
 #include "../System.h"
+#include "../text/Substitutor.h"
 #include "../UI.h"
 
 #include <algorithm>
@@ -162,6 +165,23 @@ bool ServerScript::Load(const filesystem::path &path, string &error)
 				action.type = Action::Type::REPORT;
 			else if(verb == "save" && node.Size() == 3)
 				action.type = Action::Type::SAVE;
+			else if(verb == "spawn" && node.Size() == 6)
+			{
+				// spawn <government> <fleet> <count>: for load tests, place copies of a
+				// fleet in the player's system through Endless Sky's own NPC code.
+				action.type = Action::Type::SPAWN;
+				action.government = node.Token(3);
+				action.planet = node.Token(4);
+				const string &count = node.Token(5);
+				const auto parsed = from_chars(count.data(), count.data() + count.size(), action.count);
+				if(parsed.ec != errc() || parsed.ptr != count.data() + count.size()
+						|| action.count < 1 || action.count > 20
+						|| action.government.find('"') != string::npos || action.planet.find('"') != string::npos)
+				{
+					error = "step " + to_string(action.line) + ": expected spawn <government> <fleet> <1 to 20>";
+					return false;
+				}
+			}
 			else if(verb == "land-on" && node.Size() == 4)
 			{
 				action.type = Action::Type::LAND_ON;
@@ -254,6 +274,31 @@ void ServerScript::Step(uint64_t tick, UI &panels, MainPanel &mainPanel, const P
 					Logger::Level::ERROR);
 				++failures;
 			}
+		}
+		else if(action.type == Action::Type::SPAWN)
+		{
+			mainPanel.GetEngine().Wait();
+			// The same block a mission's npc would have; the names were checked for
+			// quotes when the script loaded.
+			istringstream text("npc\n\tgovernment \"" + action.government + "\"\n\tpersonality heroic staying\n"
+				"\tfleet \"" + action.planet + "\" " + to_string(action.count) + "\n");
+			const DataFile file(text);
+			size_t placed = 0;
+			if(player.GetSystem())
+				for(const DataNode &node : file)
+				{
+					const NPC npc(node, &player.Conditions(), &player.VisitedSystems(), &player.VisitedPlanets());
+					Substitutor substitutor(&player);
+					const NPC instance = npc.Instantiate(player, substitutor, player.GetSystem(), player.GetSystem(), 0, 0);
+					mainPanel.GetEngine().Place(instance, Flagship(player));
+					for(const shared_ptr<Ship> &ship : instance.Ships())
+						spawned.push_back(ship);
+					placed += instance.Ships().size();
+				}
+			Logger::Log("script: tick " + to_string(action.tick) + " spawned " + to_string(placed) + " ship(s) of "
+				+ action.planet, placed ? Logger::Level::INFO : Logger::Level::ERROR);
+			if(!placed)
+				++failures;
 		}
 		else if(action.type == Action::Type::LAND_ON)
 		{
@@ -393,6 +438,27 @@ bool ServerScript::Check(const Action &action, UI &panels, MainPanel &mainPanel,
 		result = flagship && ParseDouble(want[1], limit)
 			&& (want[0] == "cargo-scan-above" ? flagship->CargoScanFraction() > limit
 				: flagship->CargoScanFraction() < limit);
+	}
+	else if(want[0] == "spawned-alive-at-least" && want.size() == 2)
+	{
+		// How many spawned ships are still in play (not destroyed), with the
+		// count for each government so a log shows whether both sides remain.
+		int alive = 0;
+		map<string, int> byGovernment;
+		for(const weak_ptr<Ship> &weak : spawned)
+		{
+			const shared_ptr<Ship> ship = weak.lock();
+			if(!ship || ship->IsDestroyed())
+				continue;
+			++alive;
+			++byGovernment[ship->GetGovernment() ? ship->GetGovernment()->TrueName() : "none"];
+		}
+		actual = to_string(alive);
+		for(const auto &[government, count] : byGovernment)
+			actual += ", " + government + " " + to_string(count);
+		int minimum = 0;
+		const auto parsed = from_chars(want[1].data(), want[1].data() + want[1].size(), minimum);
+		result = parsed.ec == errc() && alive >= minimum;
 	}
 	else if(want[0] == "panels" && want.size() == 2)
 	{

@@ -6,7 +6,7 @@ Server mode runs one pilot's universe headless: no window, no OpenGL context, no
 
 ```
 endless-sky --server --config <config dir> [--resources <resources dir>] [--server-manifest <file>]
-            [--server-ticks N] [--server-script <file>] [--tq-threads N]
+            [--server-ticks N] [--server-script <file>] [--server-tick-stats] [--tq-threads N]
 endless-sky --server --config <config dir> --server-write-manifest <file>
 endless-sky --server --config <config dir> --server-check-manifest <file>
 ```
@@ -20,6 +20,7 @@ endless-sky --server --config <config dir> --server-check-manifest <file>
 - `--server-load-images` loads images the single-player way instead of the manifest. Parity tests use it.
 - `--server-port <port>` listens on `127.0.0.1:<port>` for one controller, authenticated by the `ES_SERVER_TOKEN` environment variable. See `server-protocol.md`. The simulation doesn't tick until the controller authenticates, and stops when it disconnects. Exit status 2 means a protocol error.
 - `--server-connect-timeout <seconds>` is how long to wait for the controller (default 30).
+- `--server-tick-stats` logs, when the run ends, each tick's work time (wall and whole-process CPU, as mean, 99th percentile, and max in ms) and the process's resident and peak memory. CPU and memory figures are Linux-only.
 - `--server-debug-protocol` prints every protocol message, in development builds only (`server-protocol.md`).
 - `--tq-threads N` caps Endless Sky's worker pool, as in the normal game.
 
@@ -74,6 +75,8 @@ script
 	at 250 target 1                            # the flagship's weapon target: a player ship index, or none
 	at 250 scan-target 2                       # a scan target apart from the weapon target, or none
 	at 260 expect scan-target 2                # also: target <index|none>, cargo-scan-above <x>, cargo-scan-below <x>
+	at 270 spawn Pirate "Large Northern Pirates" 2   # load tests: place fleets through Endless Sky's NPC code
+	at 280 expect spawned-alive-at-least 5     # spawned ships not yet destroyed
 ```
 
 Keys are single characters or `return`, `escape`, `space`, `tab`, `up`, and `down`. They go through the open panels the way a keyboard's do, so a script drives Endless Sky's own planet, trading, spaceport, and conversation panels. Some panels set up state for their keys while drawing: the outfitter's and shipyard's catalog moves, and the trading panel's outfit selling and storing. Those keys do nothing headless. Server mode sends no mouse input.
