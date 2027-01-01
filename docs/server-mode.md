@@ -65,7 +65,16 @@ script
 	at 130 command "Forward thrust" 60         # hold an engine command for 60 ticks
 	at 200 expect moving                       # landed, flying, moving, faster-than <speed>, stopped, planet <name>, system <name>
 	at 210 report                              # logs the flagship position, velocity, and facing
+	at 220 expect cargo Food 1                 # tons of a commodity in the fleet's cargo
+	at 220 expect mission "<true name>"        # an active mission
+	at 220 expect condition "<name>" 1         # a condition's value
+	at 220 expect panels 3                     # how many panels are open (2 is landed with no shop open)
+	at 230 save                                # save the pilot; fails unless landed
 ```
+
+Keys are single characters or `return`, `escape`, `space`, `tab`, `up`, and `down`. They go through the open panels the way a keyboard's do, so a script drives Endless Sky's own planet, trading, spaceport, and conversation panels.
+
+`tests/server/career.txt` runs a career loop headless with `Career Pilot`. It buys a ton of Food, takes off, and lands on Earth, which is when Endless Sky creates the missions it offers. In the spaceport it accepts James's last intro mission through its conversation, then takes off, lands again, and saves. `tests/server/career-reload.txt` then loads that save in a second server and checks the Food, the active mission, and the mission's conditions.
 
 `tests/server/flight.txt` takes off from Earth, thrusts, and stops. `tests/server/landing.txt` takes off and lands again. The smoke tests run it twice, with the manifest and with images loaded the single-player way, and both must land on Earth. Take-off placement is random, so both runs pass Endless Sky's `--rngseed 7` and `--tq-threads 1` (the engine's worker threads have their own unseeded generators), and the flagship's reported position, velocity, and facing every 20 ticks must match exactly between the two.
 

@@ -57,7 +57,7 @@ public:
 private:
 	struct Action {
 		uint64_t tick = 0;
-		enum class Type { KEY, COMMAND, EXPECT, REPORT } type = Type::KEY;
+		enum class Type { KEY, COMMAND, EXPECT, REPORT, SAVE } type = Type::KEY;
 		int key = 0;
 		Command command;
 		uint64_t duration = 1;

@@ -15,11 +15,14 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "ServerScript.h"
 
+#include "../CargoHold.h"
+#include "../ConditionsStore.h"
 #include "../DataFile.h"
 #include "../DataNode.h"
 #include "../Engine.h"
 #include "../Logger.h"
 #include "../MainPanel.h"
+#include "../Mission.h"
 #include "../Planet.h"
 #include "../PlayerInfo.h"
 #include "ServerInput.h"
@@ -53,6 +56,8 @@ namespace {
 		{"escape", SDLK_ESCAPE},
 		{"space", SDLK_SPACE},
 		{"tab", SDLK_TAB},
+		{"up", SDLK_UP},
+		{"down", SDLK_DOWN},
 	};
 
 
@@ -82,7 +87,7 @@ bool ServerScript::Load(const filesystem::path &path, string &error)
 			action.line = static_cast<int>(actions.size()) + 1;
 			if(node.Size() < 3 || node.Token(0) != "at" || !ParseTicks(node.Token(1), action.tick))
 			{
-				error = "step " + to_string(action.line) + ": expected \"at <tick> <key|command|expect|report> ...\"";
+				error = "step " + to_string(action.line) + ": expected \"at <tick> <key|command|expect|report|save> ...\"";
 				return false;
 			}
 			const string &verb = node.Token(2);
@@ -121,6 +126,8 @@ bool ServerScript::Load(const filesystem::path &path, string &error)
 			}
 			else if(verb == "report" && node.Size() == 3)
 				action.type = Action::Type::REPORT;
+			else if(verb == "save" && node.Size() == 3)
+				action.type = Action::Type::SAVE;
 			else if(verb == "expect" && node.Size() >= 4)
 			{
 				action.type = Action::Type::EXPECT;
@@ -162,6 +169,21 @@ void ServerScript::Step(uint64_t tick, UI &panels, MainPanel &mainPanel, const P
 			holds.push_back({action.command, tick + action.duration});
 		else if(action.type == Action::Type::REPORT)
 			Report(action, mainPanel, player);
+		else if(action.type == Action::Type::SAVE)
+		{
+			// Endless Sky saves only while landed; a save in flight is a failed step.
+			if(player.GetPlanet() && panels.CanSave())
+			{
+				player.Save();
+				Logger::Log("script: tick " + to_string(action.tick) + " saved", Logger::Level::INFO);
+			}
+			else
+			{
+				Logger::Log("script: tick " + to_string(action.tick) + " save: FAIL (not landed)",
+					Logger::Level::ERROR);
+				++failures;
+			}
+		}
 		else if(Check(action, panels, mainPanel, player))
 			++passes;
 		else
@@ -233,6 +255,30 @@ bool ServerScript::Check(const Action &action, UI &panels, MainPanel &mainPanel,
 	else if(want[0] == "system" && want.size() == 2)
 	{
 		actual = player.GetSystem() ? player.GetSystem()->TrueName() : "none";
+		result = actual == want[1];
+	}
+	else if(want[0] == "cargo" && want.size() == 3)
+	{
+		// Tons of a commodity in the fleet's cargo.
+		actual = to_string(player.Cargo().Get(want[1]));
+		result = actual == want[2];
+	}
+	else if(want[0] == "mission" && want.size() == 2)
+	{
+		// An active mission, by its true name.
+		result = any_of(player.Missions().begin(), player.Missions().end(),
+			[&want](const Mission &mission) { return mission.TrueName() == want[1]; });
+		actual = to_string(player.Missions().size()) + " active";
+	}
+	else if(want[0] == "condition" && want.size() == 3)
+	{
+		actual = to_string(player.Conditions().Get(want[1]));
+		result = actual == want[2];
+	}
+	else if(want[0] == "panels" && want.size() == 2)
+	{
+		// How many panels are open, MainPanel included: 2 is landed with no shop open.
+		actual = to_string(panels.Stack().size());
 		result = actual == want[1];
 	}
 	else
