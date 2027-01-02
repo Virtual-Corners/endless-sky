@@ -26,7 +26,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 // here touches a socket, so the parser can be tested and fuzzed on its own.
 namespace Protocol {
 	// Any change to a message's layout or meaning bumps this.
-	constexpr uint16_t VERSION = 2;
+	constexpr uint16_t VERSION = 3;
 	constexpr uint32_t MAGIC = 0x56535345;
 	// The longest frame the controller may send, length field included.
 	constexpr size_t MAX_CONTROLLER_FRAME = 4096;
