@@ -65,10 +65,14 @@ public:
 	// order. Server mode acts on them where it can reach the player and panels.
 	std::vector<Protocol::Plot> TakePlots();
 	std::vector<Protocol::Depart> TakeDeparts();
+	std::vector<Protocol::Trade> TakeTrades();
 	// The system at an index of the last GALAXY sent, or null.
 	const System *GalaxySystem(uint16_t index) const;
 	// Queue a DEPARTURE answer; it goes with the next flush.
 	void SendDeparture(uint32_t request, Protocol::DepartureStatus status, const std::string &text);
+	void SendTraded(const Protocol::Traded &traded);
+	// A PLANET message, from ServerPlanet::Payload.
+	void SendPlanet(const std::string &payload);
 	// Send an ERROR message (best effort) and close the connection.
 	void Fail(const std::string &message);
 	// Print every message as text (development builds only).
@@ -94,4 +98,5 @@ private:
 	ServerState state;
 	std::vector<Protocol::Plot> plots;
 	std::vector<Protocol::Depart> departs;
+	std::vector<Protocol::Trade> trades;
 };

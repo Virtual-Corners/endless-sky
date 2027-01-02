@@ -33,12 +33,14 @@ import tempfile
 import time
 
 EXECUTABLE, RESOURCES, MANIFEST, CONFIG_TEMPLATE, FLIGHT = sys.argv[1:6]
-VERSION = 6
+VERSION = 7
 MAGIC = 0x56535345
 HELLO, AUTH, READY, PING, PONG, SPRITE, SNAPSHOT, SYSTEM, ERROR = 1, 2, 3, 0x10, 0x11, 0x20, 0x21, 0x22, 0x7F
 COMMAND = 0x30
 MODEL, OUTFIT, SWIZZLE, SHIP_LOOK = 0x23, 0x24, 0x25, 0x26
 GALAXY, ROUTE, DEPARTURE, PLOT, DEPART = 0x27, 0x28, 0x29, 0x31, 0x32
+PLANET, TRADED, TRADE = 0x2A, 0x2B, 0x33
+TRADING, SPACEPORT = 1, 8
 NO_SYSTEM = 0xFFFF
 READY_TO_GO, WARN, BLOCKED, LAUNCHED, CHANGED = range(5)
 SHIP, EFFECT = 1, 7
@@ -64,11 +66,36 @@ def free_port():
 		return s.getsockname()[1]
 
 
+# Test-only game data (tests/server/plugins), for scenarios that need
+# content Endless Sky lacks. The sprite manifest records the data sources it
+# was written from, so those scenarios use one written with the plugins.
+PLUGINS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plugins")
+_plugin_manifest = []
+
+
+def with_plugins(config):
+	shutil.copytree(PLUGINS, os.path.join(config, "plugins"), dirs_exist_ok=True)
+
+
+def plugin_manifest():
+	if not _plugin_manifest:
+		config = tempfile.mkdtemp()
+		shutil.copytree(CONFIG_TEMPLATE, config, dirs_exist_ok=True)
+		with_plugins(config)
+		path = os.path.join(config, "plugin-manifest.txt")
+		subprocess.run([EXECUTABLE, "--server", "--resources", RESOURCES, "--config", config,
+			"--server-write-manifest", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+		_plugin_manifest.append(path)
+	return _plugin_manifest[0]
+
+
 class Server:
-	def __init__(self, token, extra=(), env_token=True, save="Server Pilot.txt"):
+	def __init__(self, token, extra=(), env_token=True, save="Server Pilot.txt", plugins=False):
 		self.port = free_port()
 		self.config = tempfile.mkdtemp()
 		shutil.copytree(CONFIG_TEMPLATE, self.config, dirs_exist_ok=True)
+		if plugins:
+			with_plugins(self.config)
 		with open(os.path.join(self.config, "recent.txt"), "w") as f:
 			f.write(os.path.join(self.config, "saves", save) + "\n")
 		env = dict(os.environ)
@@ -81,7 +108,7 @@ class Server:
 		self.log = tempfile.TemporaryFile()
 		self.process = subprocess.Popen(
 			[EXECUTABLE, "--server", "--resources", RESOURCES, "--config", self.config,
-			"--server-manifest", MANIFEST, "--server-port", str(self.port), *extra],
+			"--server-manifest", plugin_manifest() if plugins else MANIFEST, "--server-port", str(self.port), *extra],
 			stdout=self.log, stderr=subprocess.STDOUT, env=env)
 
 	def connect(self, timeout=60):
@@ -373,6 +400,25 @@ def plot(system, planet=""):
 	return frame(PLOT, struct.pack("<H", system) + string(planet))
 
 
+def trade(request, commodity, amount):
+	return frame(TRADE, struct.pack("<IBi", request, commodity, amount))
+
+
+def read_planet(body):
+	reader = Body(body)
+	planet = {"name": reader.string(), "services": reader.take("B"), "credits": reader.take("Q"),
+		"free": reader.take("I"), "size": reader.take("I")}
+	planet["news"] = (reader.string(), reader.string(), reader.string())
+	planet["commodities"] = []
+	for _ in range(reader.take("B")):
+		name = reader.string()
+		price, held = reader.take("II")
+		planet["commodities"].append({"name": name, "price": price, "held": held})
+	if reader.offset != len(body):
+		raise ValueError("PLANET length mismatch")
+	return planet
+
+
 def depart(request, take_off, accepted=""):
 	return frame(DEPART, struct.pack("<IB", request, 1 if take_off else 0) + string(accepted))
 
@@ -381,13 +427,14 @@ class Pilot:
 	"""Drives one server-mode session: each step sends held keys every snapshot
 	until its check passes or its time runs out."""
 
-	def __init__(self, name, save="Command Pilot.txt", extra=()):
+	def __init__(self, name, save="Command Pilot.txt", extra=(), plugins=False):
 		self.name = name
 		self.token = secrets.token_hex(16)
-		self.server = Server(self.token, extra=extra, save=save)
+		self.server = Server(self.token, extra=extra, save=save, plugins=plugins)
 		self.sock = self.server.connect()
 		self.sprites, self.systems, self.last = {}, [], None
 		self.galaxy, self.route, self.departures = [], None, []
+		self.planets, self.trades = [], []
 		if not self.sock:
 			raise RuntimeError("couldn't connect\n" + self.server.output())
 		self.sock.settimeout(30)
@@ -413,6 +460,11 @@ class Pilot:
 				reader = Body(body)
 				request, status = reader.take("I"), reader.take("B")
 				self.departures.append((request, status, reader.string()))
+			elif kind == PLANET:
+				self.planets.append(read_planet(body))
+			elif kind == TRADED:
+				reader = Body(body)
+				self.trades.append((reader.take("I"), reader.take("B"), reader.take("i"), reader.string()))
 			elif kind == SNAPSHOT:
 				self.last = Snapshot(body)
 				return self.last
@@ -446,6 +498,16 @@ class Pilot:
 		self.hold(0.1, held)
 		self.hold(0.1, 0)
 		return self.last
+
+	def trade(self, request, commodity, amount, seconds=5):
+		"""Send a TRADE and wait for its TRADED and the PLANET after it."""
+		before = len(self.planets)
+		self.sock.sendall(trade(request, commodity, amount))
+		found = self.hold(seconds, 0, until=lambda s: any(t[0] == request for t in self.trades))
+		answer = [t for t in self.trades if t[0] == request][0] if found else None
+		if answer and answer[1] == 0:
+			self.hold(2, 0, until=lambda s: len(self.planets) > before)
+		return answer
 
 	def take_off(self):
 		# Pressed at once, before the planet screen has opened: the press waits for it.
@@ -578,6 +640,99 @@ def scenario_forced_launch():
 			f"{name}: the notice names the mission kept in the save ({notices})")
 	except (OSError, EOFError, TypeError, IndexError, ValueError) as error:
 		result(False, f"{name} stopped: {error!r}\n" + pilot.server.output()[-2000:])
+	finally:
+		status, output = pilot.close()
+		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
+
+
+def scenario_planet():
+	"""The planet screens' shared state and trading (docs/server-protocol.md: PLANET, TRADE)."""
+	name = "planet"
+	try:
+		pilot = Pilot(name, save="Spaceport Pilot.txt", plugins=True)
+	except (RuntimeError, OSError, EOFError) as error:
+		result(False, f"{name}: {error}")
+		return
+	try:
+		pilot.hold(10, 0, until=lambda s: pilot.planets)
+		pilot.hold(0.5, 0)
+		planet = pilot.planets[-1] if pilot.planets else None
+		result(planet is not None and planet["name"] == "Earth" and planet["services"] & TRADING
+			and planet["services"] & SPACEPORT and planet["size"] > 0,
+			f"{name}: landed, PLANET names Earth with trading and a spaceport "
+			f"({planet and (planet['name'], planet['services'], planet['free'], planet['size'])})")
+		names = [c["name"] for c in planet["commodities"]] if planet else []
+		food = names.index("Food") if "Food" in names else None
+		result(food is not None and all(c["price"] > 0 for c in planet["commodities"]),
+			f"{name}: every commodity has a price on Earth ({len(names)} commodities)")
+		if food is None:
+			return
+		price, held, credits = planet["commodities"][food]["price"], planet["commodities"][food]["held"], planet["credits"]
+		bought = pilot.trade(1, food, 5)
+		after = pilot.planets[-1]
+		result(bought == (1, 0, 5, "") and after["commodities"][food]["held"] == held + 5
+			and after["credits"] == credits - 5 * price and after["free"] == planet["free"] - 5,
+			f"{name}: TRADE buys 5 Food at {price} ({bought}, credits {credits} to {after['credits']})")
+		sold = pilot.trade(2, food, -(held + 10))
+		after = pilot.planets[-1]
+		result(sold == (2, 0, -(held + 5), "") and after["commodities"][food]["held"] == 0,
+			f"{name}: selling more than is aboard sells what is ({sold}, {held + 5} aboard)")
+		none = pilot.trade(3, food, -1)
+		result(none is not None and none[1] == 1 and none[2] == 0 and "no Food aboard" in none[3],
+			f"{name}: selling with none aboard is refused with a reason ({none})")
+		free = pilot.planets[-1]["free"]
+		most = pilot.trade(4, food, 1000000)
+		result(most is not None and most[1] == 0 and most[2] == free and pilot.planets[-1]["free"] == 0,
+			f"{name}: a purchase past the hold buys what fits ({most}, {free} tons free)")
+		full = pilot.trade(5, food, 1)
+		result(full is not None and full[1] == 1 and "hold is full" in full[3],
+			f"{name}: with the hold full a purchase is refused ({full})")
+		pilot.trade(6, food, -1000000)
+		bad = pilot.trade(7, 255, 1)
+		result(bad is not None and bad[1] == 1 and "no such commodity" in bad[3],
+			f"{name}: an unknown commodity is refused ({bad})")
+		news = {p["news"] for p in pilot.planets}
+		result(len(news) == 1, f"{name}: every PLANET on one landing carries the same news ({news})")
+		count, credits = len(pilot.planets), pilot.planets[-1]["credits"]
+		flying = pilot.take_off()
+		pilot.hold(1, 0)
+		result(flying and len(pilot.planets) == count, f"{name}: no PLANET in flight")
+		late = pilot.trade(8, food, 1, seconds=2)
+		result(late is not None and late[1] == 1 and "isn't landed" in late[3],
+			f"{name}: a TRADE in flight is refused ({late})")
+		# Endless Sky makes the missions it offers on landing, not on a load:
+		# land on Earth again. The test plugin's spaceport mission pays 777,000
+		# when it's offered (landing itself may cost a little), and no
+		# spaceport screen is ever opened here.
+		pilot.press(BIT["LAND"])
+		landed = pilot.hold(60, 0, until=lambda s: s.landed)
+		offered = lambda p: credits + 770000 <= p["credits"] <= credits + 777000
+		pilot.hold(10, 0, until=lambda s: len(pilot.planets) > count and offered(pilot.planets[-1]))
+		pilot.hold(1, 0)
+		again = pilot.planets[count:]
+		result(landed is not None and landed.planet == "Earth" and again and offered(again[-1]),
+			f"{name}: landing again offers the spaceport's mission at once, with no screen opened "
+			f"({landed and landed.planet}, credits {credits} to {again and again[-1]['credits']})")
+		result(again and all(p["credits"] <= credits + 777000 for p in again),
+			f"{name}: and only once on that landing")
+	finally:
+		status, output = pilot.close()
+		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
+
+
+def scenario_port_restores():
+	"""Landing restores what the port offers (plfx): a worn ship leaves Earth full."""
+	name = "port restores"
+	try:
+		pilot = Pilot(name, save="Worn Pilot.txt")
+	except (RuntimeError, OSError, EOFError) as error:
+		result(False, f"{name}: {error}")
+		return
+	try:
+		flying = pilot.take_off()
+		stats = pilot.last.stats if flying else None
+		result(stats is not None and stats[0] > 0.99 and stats[1] > 0.99 and stats[4] > 0.99,
+			f"{name}: a ship saved with low shields, hull, and fuel leaves Earth restored ({stats})")
 	finally:
 		status, output = pilot.close()
 		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
@@ -795,7 +950,11 @@ def scenario_jump(fleet, shifted=False):
 		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
 
 
-def scenario_alerts(script_name, bits, checks, save="Alert Pilot.txt"):
+# The alerts scenarios' seed (see scenario_alerts).
+ALERT_SEED = "2"
+
+
+def scenario_alerts(script_name, bits, checks, save="Alert Pilot.txt", seed=ALERT_SEED):
 	"""Snapshots report alert causes: a hostile ship targeting the flagship
 	(bit 0), damage to it (bit 1), and a finished scan of it (bit 2)."""
 	name = "alerts"
@@ -803,13 +962,14 @@ def scenario_alerts(script_name, bits, checks, save="Alert Pilot.txt"):
 	try:
 		# A fixed seed on one thread makes the AI's choices (where a fleet
 		# arrives, whether a surveillance ship scans) the same on every run.
-		# Seed 1 brings the pirates in range within the script's window; of
-		# seeds 1 to 8, 1, 2, and 4 pass all three scripts. Anything that draws
-		# random numbers changes which seeds work (animated sprites' random
-		# start frames moved it off seed 3): if the data or AI changes, probe
-		# seeds with only these scenarios and pick another.
+		# Seed 2 brings the pirates in range within the script's window; of
+		# seeds 1 to 7, 2, 3, 5, and 7 pass all three scripts. Anything that
+		# draws random numbers changes which seeds work (animated sprites'
+		# random start frames moved it off seed 3, and the spaceport news
+		# picked on landing off seed 1): if the data or AI changes, probe seeds
+		# with only these scenarios and pick another.
 		pilot = Pilot(name, save=save,
-			extra=("--rngseed", "1", "--tq-threads", "1", "--server-script", script))
+			extra=("--rngseed", seed, "--tq-threads", "1", "--server-script", script))
 	except (RuntimeError, OSError, EOFError) as error:
 		result(False, f"{name}: {error}")
 		return
@@ -1041,6 +1201,12 @@ refused("a malformed PLOT is refused",
 refused("a DEPART with request 0 is refused",
 	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(depart(0, False))),
 	"request 0")
+refused("a TRADE with request 0 is refused",
+	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(trade(0, 0, 1))),
+	"request 0")
+refused("a malformed TRADE is refused",
+	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(frame(TRADE, b"\x01"))),
+	"malformed TRADE")
 refused("a DEPART with an unknown mode is refused",
 	lambda sock, token: (handshake(sock, token), read_frame(sock),
 		sock.sendall(frame(DEPART, struct.pack("<IB", 1, 7) + string("")))), "unknown mode")
@@ -1048,6 +1214,8 @@ scenario_helm()
 scenario_departure_warnings()
 scenario_forced_launch()
 scenario_turret_aim()
+scenario_planet()
+scenario_port_restores()
 scenario_flight_commands()
 scenario_jump(True)
 scenario_jump(False)

@@ -356,6 +356,26 @@ bool Protocol::ParseDepart(const string &body, Depart &depart, string &error)
 
 
 
+bool Protocol::ParseTrade(const string &body, Trade &trade, string &error)
+{
+	Reader reader(body);
+	uint32_t amount = 0;
+	if(!reader.U32(trade.request) || !reader.U8(trade.commodity) || !reader.U32(amount) || !reader.AtEnd())
+	{
+		error = "malformed TRADE";
+		return false;
+	}
+	if(!trade.request)
+	{
+		error = "TRADE request 0 is reserved";
+		return false;
+	}
+	trade.amount = static_cast<int32_t>(amount);
+	return true;
+}
+
+
+
 bool Protocol::ParseCommand(const string &body, uint64_t validBits, Input &input, string &error)
 {
 	Reader reader(body);
@@ -497,6 +517,42 @@ string Protocol::Describe(uint8_t type, const string &body)
 			else
 				field("error", error);
 			return "DEPART" + text;
+		}
+		case Type::TRADE:
+		{
+			Trade trade;
+			string error;
+			if(ParseTrade(body, trade, error))
+			{
+				field("request", to_string(trade.request));
+				field("commodity", to_string(trade.commodity));
+				field("amount", to_string(trade.amount));
+			}
+			else
+				field("error", error);
+			return "TRADE" + text;
+		}
+		case Type::TRADED:
+		{
+			uint32_t request = 0;
+			uint8_t status = 0;
+			uint32_t amount = 0;
+			string message;
+			if(reader.U32(request) && reader.U8(status) && reader.U32(amount) && reader.Str(message, 65535))
+			{
+				field("request", to_string(request));
+				field("status", to_string(status));
+				field("amount", to_string(static_cast<int32_t>(amount)));
+				field("text", message);
+			}
+			return "TRADED" + text;
+		}
+		case Type::PLANET:
+		{
+			string name;
+			if(reader.Str(name, 65535))
+				field("planet", name);
+			return "PLANET" + text;
 		}
 		case Type::DEPARTURE:
 		{

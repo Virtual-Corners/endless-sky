@@ -34,6 +34,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "ServerBuildId.h"
 #include "ServerInput.h"
 #include "ServerLink.h"
+#include "ServerPlanet.h"
 #include "ServerSave.h"
 #include "ServerScript.h"
 #include "ServerState.h"
@@ -513,6 +514,9 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		// ship is in flight.
 		bool forcedLaunch = false;
 		string forcedBy;
+		// The planet screens' events and trades, and the last PLANET sent.
+		ServerPlanet planetState;
+		string planetSent;
 		ServerInput::Reset();
 		// Per-tick work, from the start of a tick to its sleep. CPU time is the
 		// whole process's (every thread), as std::clock reports it on Linux.
@@ -600,6 +604,13 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 						link.SendDeparture(depart.request, static_cast<Status>(result.status), result.text);
 					}
 				}
+				// Trades apply now, one at a time in the order they came, each
+				// against the state the one before it left.
+				for(const Protocol::Trade &trade : link.TakeTrades())
+					link.SendTraded(planetState.Trade(player, trade));
+				const bool planetPanelOnTop = player.GetPlanet() && stack.size() == 2 && stack[0] == mainPanel
+					&& PlanetPanel::Current() && stack[1].get() == PlanetPanel::Current() && gamePanels.IsTop(stack[1].get());
+				planetState.Step(player, gamePanels, planetPanelOnTop);
 				// Landed, this says whether the coming take-off is forced; a flag
 				// that clears without a take-off cancels the notice.
 				if(player.GetPlanet())
@@ -617,6 +628,15 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 			// Finish this tick's physics before timing it, so a slow step shows
 			// up as an overrun and the next tick starts from settled state.
 			mainPanel->GetEngine().Wait();
+			if(options.port)
+			{
+				// After the panels step, so landing's own changes (missions paid,
+				// cargo unloaded) are in the first PLANET.
+				const string planet = planetState.Payload(player);
+				if(!planet.empty() && planet != planetSent)
+					link.SendPlanet(planet);
+				planetSent = planet;
+			}
 			if(options.port && forcedLaunch && !player.GetPlanet())
 			{
 				link.SendDeparture(0, Protocol::DepartureStatus::LAUNCHED, forcedBy);

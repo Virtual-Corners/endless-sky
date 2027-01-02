@@ -1,0 +1,13 @@
+# Server-mode tests only: a spaceport mission offered on Earth to a pilot with
+# the "server test: spaceport" condition. It has no conversation, so offering
+# it accepts it, and it pays 777,000 credits: PLANET shows whether the offer fired
+# on landing, with no spaceport screen opened.
+mission "Server Test Spaceport Offer"
+	invisible
+	spaceport
+	source "Earth"
+	to offer
+		has "server test: spaceport"
+	on offer
+		payment 777000
+		fail
