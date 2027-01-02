@@ -18,8 +18,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../Files.h"
 #include "../GameData.h"
 #include "../Gamerules.h"
-#include "../PilotProfile.h"
 #include "../Phrase.h"
+#include "../PilotProfile.h"
 #include "../Planet.h"
 #include "../PlayerInfo.h"
 #include "../Preferences.h"
@@ -33,8 +33,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
-#include <windows.h>
 #include <io.h>
+#include <windows.h>
 #else
 #include <fcntl.h>
 #include <unistd.h>

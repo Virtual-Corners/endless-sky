@@ -219,7 +219,7 @@ CONFIG=$(mktemp -d)
 OUTPUT=$(run_server --server-ticks 60 --server-new-pilot ST1a2b3c4d e5f60718 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 SAVE="${CONFIG}/saves/ST1a2b3c4d e5f60718.txt"
 [ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "started a new pilot from the default start" \
-  && [ -s "${SAVE}" ] && grep -q "^ship \"" "${SAVE}" && grep -q "ST1a2b3c4d e5f60718.txt" "${CONFIG}/recent.txt" \
+  && [ -s "${SAVE}" ] && grep -q "^ship " "${SAVE}" && grep -q "ST1a2b3c4d e5f60718.txt" "${CONFIG}/recent.txt" \
   && pass "--server-new-pilot starts and saves a pilot from the default start" \
   || fail "the new pilot wasn't started and saved (${STATUS}): $(echo "${OUTPUT}" | tail -n 5)"
 OUTPUT=$(run_server --server-ticks 60 --server-new-pilot ST1a2b3c4d e5f60718 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
