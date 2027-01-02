@@ -31,6 +31,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "ServerBuildId.h"
 #include "ServerInput.h"
 #include "ServerLink.h"
+#include "ServerSave.h"
 #include "ServerScript.h"
 #include "../image/SpriteLoadManager.h"
 #include "SpriteManifest.h"
@@ -93,6 +94,10 @@ namespace {
 		bool debugProtocol = false;
 		// Log how long each tick took (wall and CPU time) when the run ends.
 		bool tickStats = false;
+		// With no saved pilot, start one from the "default" start with this
+		// name instead of exiting.
+		string newFirst;
+		string newLast;
 	};
 
 
@@ -171,6 +176,15 @@ namespace {
 			}
 			else if(!strcmp(*it, "--server-tick-stats"))
 				options.tickStats = true;
+			else if(!strcmp(*it, "--server-new-pilot"))
+			{
+				if(!it[1] || !it[2])
+					throw runtime_error("--server-new-pilot needs a first and a last name");
+				options.newFirst = *++it;
+				options.newLast = *++it;
+				if(!ServerSave::IsValidNamePart(options.newFirst) || !ServerSave::IsValidNamePart(options.newLast))
+					throw runtime_error("--server-new-pilot names are 1 to 32 letters and digits");
+			}
 #ifdef ES_SERVER_PROTOCOL_DEBUG
 			else if(!strcmp(*it, "--server-debug-protocol"))
 				options.debugProtocol = true;
@@ -373,11 +387,30 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		GameData::LoadCommands();
 		Screen::SetRaw(VIEW_WIDTH, VIEW_HEIGHT, true);
 
+		const string recovered = ServerSave::RecoverRecent();
+		if(!recovered.empty())
+			Log(recovered, Logger::Level::WARNING);
 		PilotProfile::LoadProfiles();
 		if(!player.LoadRecent())
 		{
-			Log("no saved pilot found in the config directory.", Logger::Level::ERROR);
-			return 1;
+			if(options.newFirst.empty())
+			{
+				Log("no saved pilot found in the config directory.", Logger::Level::ERROR);
+				return 1;
+			}
+			if(ServerSave::HasSaves())
+			{
+				Log("this config had a pilot, but it couldn't be loaded; not starting a new pilot over it.",
+					Logger::Level::ERROR);
+				return 1;
+			}
+			const string error = ServerSave::NewPilot(player, "default", options.newFirst, options.newLast);
+			if(!error.empty())
+			{
+				Log("can't start a new pilot: " + error, Logger::Level::ERROR);
+				return 1;
+			}
+			Log("started a new pilot from the default start.");
 		}
 		Log("loaded pilot; starting the simulation at " + to_string(TICKS_PER_SECOND) + " ticks per second.");
 
