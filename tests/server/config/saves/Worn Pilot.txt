@@ -41,8 +41,8 @@ ship "Star Barge"
 		"Energy Blaster"
 	crew 1
 	fuel 60
-	shields 100
-	hull 300
+	shields 20
+	hull 200
 	engine -9 38 1
 	engine 9 38 1
 	gun 0 -30 "Energy Blaster"
@@ -81,8 +81,8 @@ ship "Star Barge"
 		"LP036a Battery Pack"
 	crew 1
 	fuel 60
-	shields 100
-	hull 300
+	shields 20
+	hull 200
 	engine -9 38 1
 	engine 9 38 1
 	turret 0 -8 "Anti-Missile Turret"

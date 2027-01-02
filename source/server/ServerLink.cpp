@@ -346,7 +346,7 @@ ServerLink::Status ServerLink::Handle(uint8_t type, const string &body, uint64_t
 			Protocol::Depart depart;
 			if(!Protocol::ParseDepart(body, depart, error))
 				return Status::PROTOCOL_ERROR;
-			departs.push_back(std::move(depart));
+			planetRequests.emplace_back(std::move(depart));
 			return Status::OK;
 		}
 		case Protocol::Type::TRADE:
@@ -354,7 +354,7 @@ ServerLink::Status ServerLink::Handle(uint8_t type, const string &body, uint64_t
 			Protocol::Trade trade;
 			if(!Protocol::ParseTrade(body, trade, error))
 				return Status::PROTOCOL_ERROR;
-			trades.push_back(trade);
+			planetRequests.emplace_back(trade);
 			return Status::OK;
 		}
 		default:
@@ -494,19 +494,10 @@ vector<Protocol::Plot> ServerLink::TakePlots()
 
 
 
-vector<Protocol::Depart> ServerLink::TakeDeparts()
+vector<ServerLink::PlanetRequest> ServerLink::TakePlanetRequests()
 {
-	vector<Protocol::Depart> taken;
-	taken.swap(departs);
-	return taken;
-}
-
-
-
-vector<Protocol::Trade> ServerLink::TakeTrades()
-{
-	vector<Protocol::Trade> taken;
-	taken.swap(trades);
+	vector<PlanetRequest> taken;
+	taken.swap(planetRequests);
 	return taken;
 }
 

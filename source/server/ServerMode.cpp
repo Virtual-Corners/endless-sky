@@ -62,6 +62,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 using namespace std;
@@ -585,16 +586,36 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 						Plot(player, target, plot.planet);
 				}
 				// Departures go through the planet panel, found by place as above.
+				// The planet screen is open once the planet panel is in place, so
+				// the player has landed (Land has run) even if a dialog covers it.
 				const auto &stack = gamePanels.Stack();
-				for(const Protocol::Depart &depart : link.TakeDeparts())
+				const auto planetOpen = [&]() -> bool
 				{
+					return player.GetPlanet() && PlanetPanel::Current() && stack.size() >= 2
+						&& stack[0] == mainPanel && stack[1].get() == PlanetPanel::Current();
+				};
+				// On top counts a panel pushed this tick (UI::Top), which IsTop
+				// doesn't see until the panels step.
+				const auto planetOnTop = [&]() -> bool
+				{
+					return planetOpen() && stack.size() == 2 && gamePanels.Top().get() == PlanetPanel::Current();
+				};
+				// Departures and trades apply one at a time in the order they came,
+				// each against the state the one before it left.
+				for(const ServerLink::PlanetRequest &request : link.TakePlanetRequests())
+				{
+					if(const auto *trade = get_if<Protocol::Trade>(&request))
+					{
+						link.SendTraded(planetState.Trade(player, *trade, planetOnTop()));
+						continue;
+					}
+					const Protocol::Depart &depart = get<Protocol::Depart>(request);
 					using Status = Protocol::DepartureStatus;
 					if(!player.GetPlanet())
 						link.SendDeparture(depart.request, Status::BLOCKED, "The ship isn't landed.");
 					// A dialog can sit where the planet panel goes, on the tick the
 					// ship lands, before the planet panel exists.
-					else if(stack.size() < 2 || stack[0] != mainPanel || !PlanetPanel::Current()
-							|| stack[1].get() != PlanetPanel::Current())
+					else if(!planetOpen())
 						link.SendDeparture(depart.request, Status::BLOCKED, "The planet screen isn't open yet.");
 					else
 					{
@@ -604,13 +625,7 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 						link.SendDeparture(depart.request, static_cast<Status>(result.status), result.text);
 					}
 				}
-				// Trades apply now, one at a time in the order they came, each
-				// against the state the one before it left.
-				for(const Protocol::Trade &trade : link.TakeTrades())
-					link.SendTraded(planetState.Trade(player, trade));
-				const bool planetPanelOnTop = player.GetPlanet() && stack.size() == 2 && stack[0] == mainPanel
-					&& PlanetPanel::Current() && stack[1].get() == PlanetPanel::Current() && gamePanels.IsTop(stack[1].get());
-				planetState.Step(player, gamePanels, planetPanelOnTop);
+				planetState.Step(player, gamePanels, planetOpen(), planetOnTop());
 				// Landed, this says whether the coming take-off is forced; a flag
 				// that clears without a take-off cancels the notice.
 				if(player.GetPlanet())

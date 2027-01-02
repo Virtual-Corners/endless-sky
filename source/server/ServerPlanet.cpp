@@ -20,13 +20,14 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../Government.h"
 #include "../Mission.h"
 #include "../News.h"
+#include "../Panel.h"
 #include "../Planet.h"
 #include "../PlayerInfo.h"
 #include "../Port.h"
-#include "../Random.h"
 #include "../image/Sprite.h"
 #include "../text/Substitutor.h"
 #include "../System.h"
+#include "../UI.h"
 
 #include <algorithm>
 #include <vector>
@@ -35,6 +36,18 @@ using namespace std;
 
 namespace {
 	// What the spaceport's panels need, as PlanetPanel decides it.
+	// Cut a string to PLANET's limit without splitting a UTF-8 character.
+	string Clip(const string &value)
+	{
+		size_t length = min(value.size(), ServerPlanet::MAX_STRING);
+		if(length < value.size())
+			while(length && (static_cast<unsigned char>(value[length]) & 0xC0) == 0x80)
+				--length;
+		return value.substr(0, length);
+	}
+
+
+
 	bool HasSpaceport(const Planet &planet)
 	{
 		return planet.CanUseServices() && planet.HasNamedPort();
@@ -43,28 +56,47 @@ namespace {
 
 
 
-void ServerPlanet::Step(PlayerInfo &player, UI &panels, bool planetPanelOnTop)
+void ServerPlanet::Step(PlayerInfo &player, UI &panels, bool planetOpen, bool planetPanelOnTop)
 {
 	const Planet *planet = player.GetPlanet();
-	if(!planet)
-	{
-		landedOn = nullptr;
-		return;
-	}
-	if(planet != landedOn)
+	if(!planet || planet != landedOn)
 	{
 		landedOn = planet;
+		ready = false;
 		offersDone = false;
+		blockedDone = false;
+		newsSpeaker.clear();
+		newsMessage.clear();
+		newsPortrait.clear();
+	}
+	if(!planet)
+		return;
+	if(!ready && planetOpen)
+	{
+		ready = true;
 		PickNews(player, *planet);
 	}
-	if(offersDone || !planetPanelOnTop)
+	if(!ready || !planetPanelOnTop)
 		return;
+	if(offersDone)
+	{
+		// The spaceport panel checks every step it's on top; each blocked
+		// mission's notice shows once, one after another as each closes.
+		if(!blockedDone && HasSpaceport(*planet))
+		{
+			const Panel *before = panels.Top().get();
+			player.HandleBlockedMissions(Mission::SPACEPORT, panels);
+			blockedDone = panels.Top().get() == before;
+		}
+		return;
+	}
 	// The planet panel offers landing missions first, on this same step.
 	if(player.MissionToOffer(Mission::LANDING))
 		return;
 	if(!HasSpaceport(*planet) || !planet->GetPort().HasService(Port::ServicesType::OffersMissions))
 	{
 		offersDone = true;
+		blockedDone = true;
 		return;
 	}
 	// One offer a step, as the spaceport panel makes them, until none is left.
@@ -72,15 +104,12 @@ void ServerPlanet::Step(PlayerInfo &player, UI &panels, bool planetPanelOnTop)
 	if(mission)
 		mission->Do(Mission::OFFER, player, &panels);
 	else
-	{
-		player.HandleBlockedMissions(Mission::SPACEPORT, panels);
 		offersDone = true;
-	}
 }
 
 
 
-Protocol::Traded ServerPlanet::Trade(PlayerInfo &player, const Protocol::Trade &trade) const
+Protocol::Traded ServerPlanet::Trade(PlayerInfo &player, const Protocol::Trade &trade, bool planetPanelOnTop) const
 {
 	using Status = Protocol::TradeStatus;
 	Protocol::Traded result{trade.request, Status::REFUSED, 0, string()};
@@ -91,6 +120,16 @@ Protocol::Traded ServerPlanet::Trade(PlayerInfo &player, const Protocol::Trade &
 		result.text = "The ship isn't landed.";
 		return result;
 	}
+	if(!ready || planet != landedOn)
+	{
+		result.text = "The planet screen isn't open yet.";
+		return result;
+	}
+	if(!planetPanelOnTop)
+	{
+		result.text = "A message is waiting for an answer.";
+		return result;
+	}
 	if(!planet->CanUseServices() || !planet->GetPort().HasService(Port::ServicesType::Trading)
 			|| !system->HasTrade())
 	{
@@ -98,7 +137,8 @@ Protocol::Traded ServerPlanet::Trade(PlayerInfo &player, const Protocol::Trade &
 		return result;
 	}
 	const auto &commodities = GameData::Commodities();
-	if(trade.commodity >= commodities.size())
+	// Only the commodities PLANET lists.
+	if(trade.commodity >= min<size_t>(commodities.size(), 255))
 	{
 		result.text = "There's no such commodity.";
 		return result;
@@ -151,7 +191,7 @@ string ServerPlanet::Payload(const PlayerInfo &player) const
 {
 	const Planet *planet = player.GetPlanet();
 	const System *system = player.GetSystem();
-	if(!planet || !system)
+	if(!planet || !system || !ready || planet != landedOn)
 		return string();
 	const Port &port = planet->GetPort();
 	uint8_t services = 0;
@@ -173,18 +213,18 @@ string ServerPlanet::Payload(const PlayerInfo &player) const
 			services |= Protocol::PLANET_HIRE_CREW;
 	}
 	Protocol::Writer out(Protocol::Type::PLANET);
-	out.Str(planet->DisplayName()).U8(services)
+	out.Str(Clip(planet->DisplayName())).U8(services)
 		.U64(static_cast<uint64_t>(player.Accounts().Credits()))
 		.U32(static_cast<uint32_t>(max(0, player.Cargo().Free())))
 		.U32(static_cast<uint32_t>(max(0, player.Cargo().Size())))
-		.Str(newsSpeaker).Str(newsMessage).Str(newsPortrait);
+		.Str(Clip(newsSpeaker)).Str(Clip(newsMessage)).Str(Clip(newsPortrait));
 	const auto &commodities = GameData::Commodities();
 	const size_t count = min<size_t>(commodities.size(), 255);
 	out.U8(static_cast<uint8_t>(count));
 	for(size_t i = 0; i < count; ++i)
 	{
 		const string &type = commodities[i].name;
-		out.Str(type).U32(static_cast<uint32_t>(max(0, system->Trade(type))))
+		out.Str(Clip(type)).U32(static_cast<uint32_t>(max(0, system->Trade(type))))
 			.U32(static_cast<uint32_t>(max(0, player.Cargo().Get(type))));
 	}
 	return out.Payload();
@@ -206,7 +246,9 @@ void ServerPlanet::PickNews(const PlayerInfo &player, const Planet &planet)
 			matches.push_back(&it.second);
 	if(matches.empty())
 		return;
-	const News *news = matches[Random::Int(matches.size())];
+	// Its own generator: a draw from Endless Sky's would move every seeded
+	// run's later choices.
+	const News *news = matches[uniform_int_distribution<size_t>(0, matches.size() - 1)(newsRandom)];
 	const Sprite *portrait = news->Portrait();
 	newsPortrait = portrait ? portrait->Name() : string();
 	newsSpeaker = news->SpeakerName();

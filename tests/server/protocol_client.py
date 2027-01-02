@@ -694,6 +694,7 @@ def scenario_planet():
 		news = {p["news"] for p in pilot.planets}
 		result(len(news) == 1, f"{name}: every PLANET on one landing carries the same news ({news})")
 		count, credits = len(pilot.planets), pilot.planets[-1]["credits"]
+		size, free = pilot.planets[-1]["size"], pilot.planets[-1]["free"]
 		flying = pilot.take_off()
 		pilot.hold(1, 0)
 		result(flying and len(pilot.planets) == count, f"{name}: no PLANET in flight")
@@ -715,6 +716,56 @@ def scenario_planet():
 			f"({landed and landed.planet}, credits {credits} to {again and again[-1]['credits']})")
 		result(again and all(p["credits"] <= credits + 777000 for p in again),
 			f"{name}: and only once on that landing")
+		# The first PLANET of a real landing comes after landing pooled the
+		# cargo, and the news is picked then, once.
+		first = again[0] if again else None
+		result(first is not None and first["size"] == size and first["free"] == free,
+			f"{name}: the first PLANET after landing shows the pooled hold "
+			f"({first and (first['size'], first['free'])}, before take-off {(size, free)})")
+		news = {p["news"] for p in again}
+		result(len(news) == 1, f"{name}: every PLANET on a real landing carries the same news ({len(news)} items)")
+		# A trade and a take-off in one write apply in the order they came.
+		before = len(pilot.planets)
+		pilot.sock.sendall(trade(9, food, 1) + depart(10, True, ""))
+		launched = pilot.answer(10)
+		bought = [t for t in pilot.trades if t[0] == 9]
+		result(bought and bought[0][1] == 0 and bought[0][2] == 1 and launched is not None
+			and launched[1] == LAUNCHED,
+			f"{name}: a TRADE just before a DEPART trades, then the ship leaves ({bought}, {launched})")
+	finally:
+		status, output = pilot.close()
+		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
+
+
+def scenario_planet_conversation():
+	"""A trade waits for the conversation over the planet screen: Endless Sky
+	saves a snapshot from before the conversation, which would drop it."""
+	name = "planet conversation"
+	try:
+		pilot = Pilot(name, save="Conversation Pilot.txt", plugins=True)
+	except (RuntimeError, OSError, EOFError) as error:
+		result(False, f"{name}: {error}")
+		return
+	try:
+		pilot.hold(10, 0, until=lambda s: pilot.planets)
+		planet = pilot.planets[-1] if pilot.planets else None
+		names = [c["name"] for c in planet["commodities"]] if planet else []
+		food = names.index("Food") if "Food" in names else 0
+		count = len(pilot.planets)
+		# Offers are made on a real landing, not on a load.
+		result(pilot.take_off(), f"{name}: TAKE_OFF leaves the planet")
+		pilot.hold(1, 0)
+		pilot.press(BIT["LAND"])
+		landed = pilot.hold(60, 0, until=lambda s: s.landed)
+		pilot.hold(10, 0, until=lambda s: len(pilot.planets) > count)
+		# The offer opens on a tick after the planet screen does; a trade
+		# before it is in the conversation's snapshot, so only wait for it.
+		pilot.hold(2, 0)
+		covered = pilot.trade(1, food, 1)
+		result(landed is not None and covered is not None and covered[1] == 1
+			and "waiting for an answer" in covered[3],
+			f"{name}: a TRADE under the spaceport's conversation is refused "
+			f"({landed and landed.planet}, {covered})")
 	finally:
 		status, output = pilot.close()
 		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
@@ -729,6 +780,9 @@ def scenario_port_restores():
 		result(False, f"{name}: {error}")
 		return
 	try:
+		# Snapshots carry no ship stats while landed: read them on leaving.
+		# Taking off recharges with the port's recharges too, so this checks
+		# the port restores, not which of the two did.
 		flying = pilot.take_off()
 		stats = pilot.last.stats if flying else None
 		result(stats is not None and stats[0] > 0.99 and stats[1] > 0.99 and stats[4] > 0.99,
@@ -950,11 +1004,7 @@ def scenario_jump(fleet, shifted=False):
 		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
 
 
-# The alerts scenarios' seed (see scenario_alerts).
-ALERT_SEED = "2"
-
-
-def scenario_alerts(script_name, bits, checks, save="Alert Pilot.txt", seed=ALERT_SEED):
+def scenario_alerts(script_name, bits, checks, save="Alert Pilot.txt"):
 	"""Snapshots report alert causes: a hostile ship targeting the flagship
 	(bit 0), damage to it (bit 1), and a finished scan of it (bit 2)."""
 	name = "alerts"
@@ -962,14 +1012,14 @@ def scenario_alerts(script_name, bits, checks, save="Alert Pilot.txt", seed=ALER
 	try:
 		# A fixed seed on one thread makes the AI's choices (where a fleet
 		# arrives, whether a surveillance ship scans) the same on every run.
-		# Seed 2 brings the pirates in range within the script's window; of
-		# seeds 1 to 7, 2, 3, 5, and 7 pass all three scripts. Anything that
-		# draws random numbers changes which seeds work (animated sprites'
-		# random start frames moved it off seed 3, and the spaceport news
-		# picked on landing off seed 1): if the data or AI changes, probe seeds
-		# with only these scenarios and pick another.
+		# Seed 1 brings the pirates in range within the script's window; of
+		# seeds 1 to 8, 1, 2, and 4 pass all three scripts. Anything that draws
+		# random numbers changes which seeds work (animated sprites' random
+		# start frames moved it off seed 3; the spaceport news draws from its
+		# own generator so it doesn't): if the data or AI changes, probe
+		# seeds with only these scenarios and pick another.
 		pilot = Pilot(name, save=save,
-			extra=("--rngseed", seed, "--tq-threads", "1", "--server-script", script))
+			extra=("--rngseed", "1", "--tq-threads", "1", "--server-script", script))
 	except (RuntimeError, OSError, EOFError) as error:
 		result(False, f"{name}: {error}")
 		return
@@ -1215,6 +1265,7 @@ scenario_departure_warnings()
 scenario_forced_launch()
 scenario_turret_aim()
 scenario_planet()
+scenario_planet_conversation()
 scenario_port_restores()
 scenario_flight_commands()
 scenario_jump(True)

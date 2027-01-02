@@ -22,6 +22,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <variant>
 #include <vector>
 
 class Engine;
@@ -61,11 +62,13 @@ public:
 	Status Poll(uint64_t tick, std::string &error);
 	// Send this tick's state if it's due, and flush what's pending.
 	Status SendState(uint64_t tick, const PlayerInfo &player, const Engine &engine, std::string &error);
-	// Route plots and departure requests received since the last call, in
-	// order. Server mode acts on them where it can reach the player and panels.
+	// A departure or a trade: both change the landed player, so they share one
+	// queue and apply in the order they came.
+	using PlanetRequest = std::variant<Protocol::Depart, Protocol::Trade>;
+	// Route plots and planet requests received since the last call, in order.
+	// Server mode acts on them where it can reach the player and panels.
 	std::vector<Protocol::Plot> TakePlots();
-	std::vector<Protocol::Depart> TakeDeparts();
-	std::vector<Protocol::Trade> TakeTrades();
+	std::vector<PlanetRequest> TakePlanetRequests();
 	// The system at an index of the last GALAXY sent, or null.
 	const System *GalaxySystem(uint16_t index) const;
 	// Queue a DEPARTURE answer; it goes with the next flush.
@@ -97,6 +100,5 @@ private:
 	Protocol::FrameDecoder decoder{Protocol::MAX_CONTROLLER_FRAME};
 	ServerState state;
 	std::vector<Protocol::Plot> plots;
-	std::vector<Protocol::Depart> departs;
-	std::vector<Protocol::Trade> trades;
+	std::vector<PlanetRequest> planetRequests;
 };

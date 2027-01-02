@@ -180,7 +180,7 @@ The answer to a `DEPART`, or a notice that a mission forced a launch.
 
 ### `PLANET` (0x2A)
 
-While landed: the planet screens' shared state. Sent on landing (after landing's own changes, such as mission payments) and again whenever any of it changes, such as after a `TRADE`. Never sent in flight.
+While landed: the planet screens' shared state. Sent once the planet screen opens, after landing's own changes (cargo pooled, missions paid), and again whenever any of it changes, such as after a `TRADE`. Never sent in flight. Every string is at most 1,024 bytes; a longer one is cut at a character boundary.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -197,7 +197,7 @@ While landed: the planet screens' shared state. Sent on landing (after landing's
 | (each) price | u32 | Credits per ton here; 0 where it isn't traded. |
 | (each) held | u32 | Tons in the hold. |
 
-Endless Sky fires some events when a screen opens. With no screens open here, server mode fires them once per landing, on landing, with the planet screen on top: landing mission offers first (as the planet screen does), then spaceport mission offers, one a tick, then the spaceport's blocked-mission notice. The news item is picked once per landing; a later `PLANET` on the same landing repeats it.
+Endless Sky fires some events when a screen opens. With no screens open here, server mode fires them once per landing, on landing, with the planet screen on top: landing mission offers first (as the planet screen does), then spaceport mission offers, one a tick, then the spaceport's blocked-mission notices, one at a time. The news item is picked once per landing, when the planet screen opens; every `PLANET` on that landing carries it.
 
 ### `TRADED` (0x2B)
 
@@ -208,7 +208,7 @@ The answer to a `TRADE`, before the next `SNAPSHOT`.
 | request | u32 | The `TRADE` it answers. |
 | status | u8 | 0 done, 1 refused. |
 | amount | i32 | Tons bought (positive) or sold (negative); 0 when refused. |
-| text | str | Why it was refused: not landed, no trading here, no such commodity, not traded here, the hold full, too few credits, or none aboard to sell. |
+| text | str | Why it was refused: not landed, the planet screen not open yet, a message or conversation waiting for an answer, no trading here, no such commodity, not traded here, the hold full, too few credits, or none aboard to sell. |
 
 ### `SNAPSHOT` (0x21)
 
@@ -346,7 +346,7 @@ Each `DEPART` gets one `DEPARTURE` with its request number, before the next `SNA
 
 ### `TRADE` (0x33)
 
-Buy or sell a commodity, as the trading screen does, against the player's state when it arrives: at the current price, and only as many tons as credits, hold space, or cargo allow. Trades apply one at a time, in the order they came.
+Buy or sell a commodity, as the trading screen does, against the player's state when it arrives: at the current price, and only as many tons as credits, hold space, or cargo allow. Only with the planet screen on top: a dialog or conversation over it refuses trades until it's answered, as it covers the trading screen in single-player (and a conversation's saves would drop them). Trades and `DEPART`s apply one at a time, in the order they came.
 
 | Field | Type | Notes |
 |---|---|---|
