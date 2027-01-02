@@ -2,7 +2,7 @@
 
 Server mode (see `server-mode.md`) is driven by one controller over a socket. This document is the protocol's contract. It's generic: it describes one pilot's universe and knows nothing about any particular front end.
 
-**Protocol version: 2.** Version 2 added the snapshot's flagship-destroyed flag. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
+**Protocol version: 3.** Version 2 added the snapshot's flagship-destroyed flag. Version 3 added the snapshot's alert causes. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
 
 ## Connection
 
@@ -91,6 +91,7 @@ Sent on every tick whose number is a multiple of `interval` (from `AUTH`), after
 |---|---|---|
 | tick | u64 | The tick this snapshot describes. |
 | flags | u8 | Bit 0: landed. Bit 1: the pilot has a flagship. Bit 2: the flagship is destroyed (Endless Sky keeps a destroyed flagship as the pilot's flagship, so bit 1 stays set). |
+| alerts | u8 | What happened to the flagship in flight since the last snapshot. Bit 0: a ship hostile to the pilot has it as its target. Bit 1: a weapon or a hazard hit it (the ship's own shield costs for firing, thrusting, or cloaking don't count). Bit 2: another ship finished a cargo or outfit scan of it. Other bits are 0. Always 0 while landed. |
 | planet | str | The planet landed on, or empty. |
 | flagship | u32 | The flagship's object id, or 0. |
 | target | u32 | The flagship's target ship's object id, or 0. |

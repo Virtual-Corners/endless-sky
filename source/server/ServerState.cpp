@@ -19,12 +19,14 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../Body.h"
 #include "../Engine.h"
 #include "../Flotsam.h"
+#include "../Government.h"
 #include "../Minable.h"
 #include "../Planet.h"
 #include "../PlayerInfo.h"
 #include "../Projectile.h"
 #include "Protocol.h"
 #include "../Ship.h"
+#include "../ShipEvent.h"
 #include "../image/Sprite.h"
 #include "../StellarObject.h"
 #include "../System.h"
@@ -85,6 +87,54 @@ bool ServerState::AddObject(string &objects, uint16_t &count, uint32_t id, Kind 
 		.F32(body.Facing().Degrees());
 	objects += object.Payload();
 	return true;
+}
+
+
+
+void ServerState::Observe(const PlayerInfo &player, const Engine &engine)
+{
+	const Ship *flagship = player.Flagship();
+	if(!flagship || player.GetPlanet() || flagship->IsDestroyed())
+	{
+		// Nothing from flight carries over to a landed or lost ship.
+		lastFlagship = nullptr;
+		alerts = 0;
+		return;
+	}
+
+	// Hit: a weapon or a hazard struck the flagship since the last tick.
+	// Ship::DoTakeDamage resets the damage overlay timer on every hit, and
+	// only there; the ship's own shield costs (firing, thrusting, cloaking)
+	// never do, so those aren't mistaken for an attack. The timer counts down
+	// each step, so a hit shows as a timer that didn't go down. The engine
+	// doesn't step while a conversation or dialog covers the main panel, and
+	// a ship jumping or landing skips the count down, so only a tick that
+	// stepped with the ship in normal flight counts.
+	const int timer = flagship->DamageOverlayTimer();
+	const bool stepped = engine.step != lastStep;
+	lastStep = engine.step;
+	const bool counting = stepped && !flagship->IsHyperspacing() && !flagship->IsLanding();
+	if(counting && flagship == lastFlagship && timer > 0 && timer >= lastDamageTimer)
+		alerts |= ALERT_DAMAGED;
+	lastFlagship = flagship;
+	lastDamageTimer = timer;
+
+	// A ship hostile to the player has the flagship as its target.
+	for(const shared_ptr<Ship> &ship : engine.ships)
+		if(ship.get() != flagship && ship->GetSystem() == flagship->GetSystem() && !ship->IsDestroyed()
+				&& !ship->IsDisabled() && ship->GetGovernment() && ship->GetGovernment()->IsEnemy()
+				&& ship->GetTargetShip().get() == flagship)
+		{
+			alerts |= ALERT_HOSTILE_TARGET;
+			break;
+		}
+
+	// Another ship finished a cargo or outfit scan of the flagship. The step
+	// that just finished left its events here; the next step moves them on.
+	for(const ShipEvent &event : engine.eventQueue)
+		if((event.Type() & (ShipEvent::SCAN_CARGO | ShipEvent::SCAN_OUTFITS))
+				&& event.Target().get() == flagship && event.Actor().get() != flagship)
+			alerts |= ALERT_SCANNED;
 }
 
 
@@ -204,8 +254,9 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 	// Endless Sky keeps a destroyed flagship as the player's flagship (the game
 	// is over, but nothing clears it), so it's flagged rather than left out.
 	const bool destroyed = flagship && flagship->IsDestroyed();
-	snapshot.U64(tick).U8((planet ? 1 : 0) | (flagship ? 2 : 0) | (destroyed ? 4 : 0))
+	snapshot.U64(tick).U8((planet ? 1 : 0) | (flagship ? 2 : 0) | (destroyed ? 4 : 0)).U8(alerts)
 		.Str(planet ? planet->TrueName() : string()).U32(flagshipId).U32(targetId).U32(targetStellarId);
+	alerts = 0;
 	// A destroyed ship's hull is negative, so fractions are clamped to the range
 	// the protocol promises.
 	auto fraction = [](double value) { return static_cast<float>(max(0., min(1., value))); };

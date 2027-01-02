@@ -1,0 +1,8 @@
+# For the protocol test of the scan alert: take off from Earth, then place
+# Republic surveillance, which scans ships in its systems, in Sol.
+# protocol_client.py checks the snapshots' alert bits for a finished scan.
+script
+	at 30 key d
+	at 150 expect flying
+	at 160 spawn Republic "Navy Surveillance" 3
+	at 3000 report

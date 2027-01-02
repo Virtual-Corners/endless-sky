@@ -32,7 +32,7 @@ import tempfile
 import time
 
 EXECUTABLE, RESOURCES, MANIFEST, CONFIG_TEMPLATE, FLIGHT = sys.argv[1:6]
-VERSION = 2
+VERSION = 3
 MAGIC = 0x56535345
 HELLO, AUTH, READY, PING, PONG, SPRITE, SNAPSHOT, SYSTEM, ERROR = 1, 2, 3, 0x10, 0x11, 0x20, 0x21, 0x22, 0x7F
 COMMAND = 0x30
@@ -227,7 +227,7 @@ def scenario_stream():
 				elif kind == PONG:
 					pong = reader.take("I")
 				elif kind == SNAPSHOT:
-					tick, flags = reader.take("Q"), reader.take("B")
+					tick, flags, alerts = reader.take("Q"), reader.take("B"), reader.take("B")
 					planet = reader.string()
 					flagship, target, target_stellar = reader.take("III")
 					stats = reader.take("fffff")
@@ -310,7 +310,7 @@ def command(held=0, aim=None):
 class Snapshot:
 	def __init__(self, body):
 		reader = Body(body)
-		self.tick, self.flags = reader.take("Q"), reader.take("B")
+		self.tick, self.flags, self.alerts = reader.take("Q"), reader.take("B"), reader.take("B")
 		self.planet = reader.string()
 		self.flagship, self.target, self.target_stellar = reader.take("III")
 		self.stats = reader.take("fffff")
@@ -538,6 +538,53 @@ def scenario_jump(fleet, shifted=False):
 		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
 
 
+def scenario_alerts(script_name, bits, checks, save="Alert Pilot.txt"):
+	"""Snapshots report alert causes: a hostile ship targeting the flagship
+	(bit 0), damage to it (bit 1), and a finished scan of it (bit 2)."""
+	name = "alerts"
+	script = os.path.join(os.path.dirname(os.path.abspath(__file__)), script_name)
+	try:
+		# A fixed seed on one thread makes the AI's choices (where a fleet
+		# arrives, whether a surveillance ship scans) the same on every run.
+		# Seed 3 brings the pirates in range within the script's window; of
+		# seeds 1 to 7 only 3 did. If the data or AI changes, pick another.
+		pilot = Pilot(name, save=save,
+			extra=("--rngseed", "3", "--tq-threads", "1", "--server-script", script))
+	except (RuntimeError, OSError, EOFError) as error:
+		result(False, f"{name}: {error}")
+		return
+	seen = {"landed": 0, "flying": 0, "last": 0, "shields": 1.0}
+	try:
+		def note(s):
+			key = "landed" if s.landed else "flying"
+			seen[key] |= s.alerts
+			seen["last"] = s.tick
+			if not s.landed and s.tick >= 300:
+				seen["shields"] = min(seen["shields"], s.stats[0])
+			return False
+		pilot.hold(20, 0, send=False, until=lambda s: note(s) or s.tick >= 150)
+		result(seen["landed"] == 0, f"{name}: no alerts while landed (bits {seen['landed']})")
+		try:
+			pilot.hold(60, 0, send=False, until=lambda s: note(s) or (seen["flying"] & bits) == bits)
+		except EOFError:
+			pass  # the script ended first; report what was seen
+		for bit, text in checks:
+			result(seen["flying"] & bit, f"{name}: {text} (bits {seen['flying']})")
+		if not checks:
+			# Sol's own patrols may scan the ship (bit 2); nothing may target or hit it.
+			# The gun costs shields to fire, so this is the case a shield drop
+			# would get wrong; it only counts if the script ran to its end.
+			status = pilot.server.wait()
+			ran = status == 0 and seen["last"] >= 880 and seen["shields"] < 0.999
+			result(ran and seen["flying"] & 3 == 0,
+				f"{name}: no attack alerts in quiet flight, firing and thrust included (bits {seen['flying']}, "
+				f"exit {status}, last tick {seen['last']}, lowest shields {seen['shields']:.3f})")
+	except (OSError, EOFError, TypeError, IndexError) as error:
+		result(False, f"{name} stopped: {error!r}\n" + pilot.server.output()[-2000:])
+	finally:
+		pilot.close()
+
+
 def scenario_destroyed_flagship():
 	"""A destroyed flagship stays the pilot's flagship in Endless Sky; the snapshot
 	flags it (bit 2) and keeps its fractions in range."""
@@ -623,6 +670,10 @@ scenario_jump(True)
 scenario_jump(False)
 scenario_jump(True, shifted=True)
 scenario_destroyed_flagship()
+scenario_alerts("alerts-attack.txt", 3,
+	[(1, "a hostile ship targets the flagship"), (2, "the flagship is damaged")])
+scenario_alerts("alerts-scan.txt", 4, [(4, "another ship scans the flagship")])
+scenario_alerts("alerts-quiet.txt", 8, [], save="Quiet Pilot.txt")
 scenario_timeout()
 scenario_no_token()
 sys.exit(1 if FAILED else 0)

@@ -345,6 +345,7 @@ ServerLink::Status ServerLink::SendState(uint64_t tick, const PlayerInfo &player
 {
 	if(controller < 0)
 		return Status::CLOSED;
+	state.Observe(player, engine);
 	if(tick % interval == 0)
 	{
 		vector<string> frames;

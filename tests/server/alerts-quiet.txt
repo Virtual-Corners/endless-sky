@@ -1,0 +1,9 @@
+# For the protocol test of alert causes: take off from Earth and fly with
+# nothing hostile around, firing the gun and thrusting. Neither the hostile
+# target bit nor the hit bit may be set.
+script
+	at 30 key d
+	at 150 expect flying
+	at 300 command "Fire primary weapon" 30
+	at 600 command "Forward thrust" 120
+	at 900 report

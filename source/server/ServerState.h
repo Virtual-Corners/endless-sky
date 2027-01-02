@@ -24,6 +24,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 class Body;
 class Engine;
 class PlayerInfo;
+class Ship;
 class Sprite;
 class System;
 
@@ -38,6 +39,15 @@ public:
 	// distance of the flagship.
 	static constexpr double NEARBY = 4000.;
 
+	// Alert causes in SNAPSHOT (server-protocol.md).
+	static constexpr uint8_t ALERT_HOSTILE_TARGET = 1;
+	static constexpr uint8_t ALERT_DAMAGED = 2;
+	static constexpr uint8_t ALERT_SCANNED = 4;
+
+	// Note this tick's alert causes. Call every tick, after the engine's step
+	// finishes and before the next one starts, so each of its events is seen
+	// once; the next SNAPSHOT reports everything noted since the last one.
+	void Observe(const PlayerInfo &player, const Engine &engine);
 	// Append this tick's frames: a SYSTEM frame if the pilot entered a new
 	// system, SPRITE frames for sprites not yet described, then the SNAPSHOT.
 	void Write(uint64_t tick, const PlayerInfo &player, const Engine &engine, std::vector<std::string> &frames);
@@ -72,4 +82,10 @@ private:
 	std::vector<uint32_t> stellarIds;
 	std::vector<uint32_t> asteroidIds;
 	std::map<const Sprite *, uint32_t> spriteIds;
+
+	uint8_t alerts = 0;
+	const Ship *lastFlagship = nullptr;
+	int lastDamageTimer = 0;
+	// Engine::step when last observed: it doesn't advance while the engine waits.
+	int lastStep = 0;
 };

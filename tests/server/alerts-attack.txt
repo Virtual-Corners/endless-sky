@@ -1,0 +1,9 @@
+# For the protocol test of alert causes under attack: take off from Earth,
+# then place pirate fleets, hostile to this pilot, in Sol.
+# protocol_client.py checks the snapshots' alert bits: a hostile ship
+# targeting the flagship, and damage.
+script
+	at 30 key d
+	at 150 expect flying
+	at 160 spawn Pirate "Large Northern Pirates" 2
+	at 3000 report
