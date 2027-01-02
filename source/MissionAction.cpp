@@ -329,7 +329,10 @@ void MissionAction::Do(PlayerInfo &player, UI *ui, const Mission *caller, const 
 			// Use a basic callback to handle forced departure outside of `on offer`
 			// conversations.
 			else
+			{
+				player.SetConversationMission(caller ? caller->DisplayName() : string());
 				panel->SetCallback(&player, &PlayerInfo::BasicCallback);
+			}
 			ui->Push(panel);
 		}
 		else if(!dialog.IsEmpty())

@@ -363,7 +363,11 @@ void PlayerInfo::Load(const filesystem::path &path, const shared_ptr<PilotProfil
 		else if(key == "clearance")
 			hasFullClearance = true;
 		else if(key == "launching")
+		{
 			shouldLaunch = true;
+			if(child.Size() >= 2)
+				launchingMission = child.Token(1);
+		}
 		else if(key == "cloaked")
 			isCloaking = true;
 		else if(key == "playtime" && hasValue)
@@ -1074,6 +1078,13 @@ const StellarObject *PlayerInfo::GetStellarObject() const
 bool PlayerInfo::ShouldLaunch() const
 {
 	return shouldLaunch;
+}
+
+
+
+const string &PlayerInfo::LaunchingMission() const
+{
+	return launchingMission;
 }
 
 
@@ -1919,6 +1930,7 @@ bool PlayerInfo::TakeOff(UI &ui, const bool distributeCargo)
 		return false;
 
 	shouldLaunch = false;
+	launchingMission.clear();
 	Audio::Play(Audio::Get("takeoff"), SoundCategory::ENGINE);
 
 	// Jobs are only available when you are landed.
@@ -2864,7 +2876,11 @@ void PlayerInfo::MissionCallback(int response)
 	Mission &mission = missionList.front();
 
 	// If landed, this conversation may require the player to immediately depart.
-	shouldLaunch |= (GetPlanet() && Endpoint::RequiresLaunch(response));
+	if(GetPlanet() && Endpoint::RequiresLaunch(response))
+	{
+		shouldLaunch = true;
+		launchingMission = mission.DisplayName();
+	}
 	if(response == Endpoint::ACCEPT || response == Endpoint::LAUNCH)
 	{
 		bool shouldAutosave = mission.RecommendsAutosave();
@@ -2912,7 +2928,20 @@ void PlayerInfo::MissionCallback(int response)
 void PlayerInfo::BasicCallback(int response)
 {
 	// If landed, this conversation may require the player to immediately depart.
-	shouldLaunch |= (GetPlanet() && Endpoint::RequiresLaunch(response));
+	if(GetPlanet() && Endpoint::RequiresLaunch(response))
+	{
+		shouldLaunch = true;
+		if(launchingMission.empty())
+			launchingMission = conversationMission;
+	}
+	conversationMission.clear();
+}
+
+
+
+void PlayerInfo::SetConversationMission(const string &name)
+{
+	conversationMission = name;
 }
 
 
@@ -5179,8 +5208,10 @@ void PlayerInfo::Save(DataWriter &out) const
 	out.Write("idle time", idleTime);
 	// This flag is set if the player must leave the planet immediately upon
 	// entering their ship (i.e. because a mission forced them to take off).
-	if(shouldLaunch)
+	if(shouldLaunch && launchingMission.empty())
 		out.Write("launching");
+	else if(shouldLaunch)
+		out.Write("launching", launchingMission);
 	// This flag is set if the player landed on the current planet while cloaked,
 	// meaning that they should take off while cloaked upon reloading this save.
 	if(isCloaking)

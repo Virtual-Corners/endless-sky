@@ -42,7 +42,7 @@ Command ServerInput::ToCommand(uint64_t bits)
 		Command::JUMP, Command::FLEET_JUMP, Command::TARGET, Command::NEAREST, Command::NEAREST_ASTEROID,
 		Command::DEPLOY, Command::CLOAK, Command::AUTOSTEER, Command::SHIFT, Command::MOUSE_TURNING_HOLD,
 		Command::AIM_TURRET_HOLD, Command::FIGHT, Command::GATHER, Command::HOLD_POSITION, Command::HOLD_FIRE,
-		Command::AMMO, Command::HARVEST, Command::NONE,
+		Command::AMMO, Command::HARVEST, Command::NONE, Command::STOP,
 	};
 	Command command;
 	for(int bit = 0; bit < BIT_COUNT; ++bit)

@@ -32,17 +32,20 @@ import tempfile
 import time
 
 EXECUTABLE, RESOURCES, MANIFEST, CONFIG_TEMPLATE, FLIGHT = sys.argv[1:6]
-VERSION = 5
+VERSION = 6
 MAGIC = 0x56535345
 HELLO, AUTH, READY, PING, PONG, SPRITE, SNAPSHOT, SYSTEM, ERROR = 1, 2, 3, 0x10, 0x11, 0x20, 0x21, 0x22, 0x7F
 COMMAND = 0x30
 MODEL, OUTFIT, SWIZZLE, SHIP_LOOK = 0x23, 0x24, 0x25, 0x26
+GALAXY, ROUTE, DEPARTURE, PLOT, DEPART = 0x27, 0x28, 0x29, 0x31, 0x32
+NO_SYSTEM = 0xFFFF
+READY_TO_GO, WARN, BLOCKED, LAUNCHED, CHANGED = range(5)
 SHIP, EFFECT = 1, 7
 # COMMAND wire bits (docs/server-protocol.md).
 KEYS = ["FORWARD", "LEFT", "RIGHT", "BACK", "AFTERBURNER", "PRIMARY", "SECONDARY", "SELECT", "LAND", "BOARD", "HAIL",
 	"SCAN", "JUMP", "FLEET_JUMP", "TARGET", "NEAREST", "NEAREST_ASTEROID", "DEPLOY", "CLOAK", "AUTOSTEER", "SHIFT",
 	"MOUSE_TURNING_HOLD", "AIM_TURRET_HOLD", "FIGHT", "GATHER", "HOLD_POSITION", "HOLD_FIRE", "AMMO", "HARVEST",
-	"TAKE_OFF"]
+	"TAKE_OFF", "STOP"]
 BIT = {name: 1 << i for i, name in enumerate(KEYS)}
 FAILED = 0
 
@@ -339,6 +342,40 @@ class Snapshot:
 		return (ship[5] ** 2 + ship[6] ** 2) ** 0.5 if ship else 0.0
 
 
+def read_galaxy(body):
+	reader = Body(body)
+	systems = []
+	for _ in range(reader.take("H")):
+		name = reader.string()
+		x, y = reader.take("ff")
+		color = (reader.take("B"), reader.take("B"), reader.take("B"))
+		flags = reader.take("B")
+		links = [reader.take("H") for _ in range(reader.take("B"))]
+		planets = [reader.string() for _ in range(reader.take("B"))]
+		systems.append({"name": name, "x": x, "y": y, "color": color, "flags": flags, "links": links,
+			"planets": planets})
+	if reader.offset != len(body):
+		raise ValueError("GALAXY length mismatch")
+	return systems
+
+
+def read_route(body):
+	reader = Body(body)
+	route = [reader.take("H") for _ in range(reader.take("H"))]
+	destination = reader.string()
+	if reader.offset != len(body):
+		raise ValueError("ROUTE length mismatch")
+	return route, destination
+
+
+def plot(system, planet=""):
+	return frame(PLOT, struct.pack("<H", system) + string(planet))
+
+
+def depart(request, take_off, accepted=""):
+	return frame(DEPART, struct.pack("<IB", request, 1 if take_off else 0) + string(accepted))
+
+
 class Pilot:
 	"""Drives one server-mode session: each step sends held keys every snapshot
 	until its check passes or its time runs out."""
@@ -349,6 +386,7 @@ class Pilot:
 		self.server = Server(self.token, extra=extra, save=save)
 		self.sock = self.server.connect()
 		self.sprites, self.systems, self.last = {}, [], None
+		self.galaxy, self.route, self.departures = [], None, []
 		if not self.sock:
 			raise RuntimeError("couldn't connect\n" + self.server.output())
 		self.sock.settimeout(30)
@@ -366,9 +404,29 @@ class Pilot:
 				self.sprites[sprite] = reader.string()
 			elif kind == SYSTEM:
 				self.systems.append(Body(body).string())
+			elif kind == GALAXY:
+				self.galaxy = read_galaxy(body)
+			elif kind == ROUTE:
+				self.route = read_route(body)
+			elif kind == DEPARTURE:
+				reader = Body(body)
+				request, status = reader.take("I"), reader.take("B")
+				self.departures.append((request, status, reader.string()))
 			elif kind == SNAPSHOT:
 				self.last = Snapshot(body)
 				return self.last
+
+	def index(self, name):
+		found = [i for i, entry in enumerate(self.galaxy) if entry["name"] == name]
+		return found[0] if found else None
+
+	def route_names(self):
+		return [self.galaxy[i]["name"] if i < len(self.galaxy) else "?" for i in self.route[0]] if self.route else []
+
+	def answer(self, request, seconds=5):
+		"""Wait for the DEPARTURE answering a request."""
+		found = self.hold(seconds, 0, until=lambda s: any(d[0] == request for d in self.departures))
+		return [d for d in self.departures if d[0] == request][0] if found else None
 
 	def hold(self, seconds, held=0, aim=None, until=None, send=True):
 		"""Hold keys (resent every snapshot) for up to `seconds`. Returns the
@@ -403,6 +461,127 @@ class Pilot:
 		return status, output
 
 
+def scenario_helm():
+	"""The Helm's map and take-off (docs/server-protocol.md: GALAXY, ROUTE, PLOT, DEPART)."""
+	name = "helm"
+	try:
+		pilot = Pilot(name)
+	except (RuntimeError, OSError, EOFError) as error:
+		result(False, f"{name}: {error}")
+		return
+	try:
+		pilot.hold(10, 0, until=lambda s: pilot.galaxy and pilot.route is not None)
+		sol = pilot.index("Sol")
+		alpha = pilot.index("Alpha Centauri")
+		current = [entry["name"] for entry in pilot.galaxy if entry["flags"] & 4]
+		result(sol is not None and alpha is not None and current == ["Sol"],
+			f"helm: GALAXY lists the known systems, Sol current ({len(pilot.galaxy)} systems, current {current})")
+		linked = sol is not None and alpha is not None and (
+			alpha in pilot.galaxy[sol]["links"] or sol in pilot.galaxy[alpha]["links"])
+		result(linked and "Earth" in (pilot.galaxy[sol]["planets"] if sol is not None else []),
+			"helm: GALAXY links Sol and Alpha Centauri and lists Earth")
+		result(pilot.route_names() == ["Alpha Centauri"], f"helm: ROUTE carries the saved plan ({pilot.route_names()})")
+
+		pilot.sock.sendall(plot(NO_SYSTEM))
+		cleared = pilot.hold(3, 0, until=lambda s: pilot.route is not None and not pilot.route[0])
+		vega = pilot.index("Vega")
+		pilot.sock.sendall(plot(vega if vega is not None else NO_SYSTEM))
+		plotted = pilot.hold(3, 0, until=lambda s: pilot.route_names()[-1:] == ["Vega"])
+		result(cleared is not None and plotted is not None,
+			f"helm: PLOT clears the route and plots a new one (to Vega: {pilot.route_names()})")
+		pilot.sock.sendall(plot(len(pilot.galaxy) + 5))
+		pilot.hold(1, 0, until=lambda s: False)
+		result(pilot.route_names()[-1:] == ["Vega"],
+			f"helm: a PLOT to an unknown index leaves the route alone ({pilot.route_names()})")
+		pilot.sock.sendall(plot(alpha, "No Such Planet"))
+		back = pilot.hold(3, 0, until=lambda s: pilot.route_names() == ["Alpha Centauri"])
+		result(back is not None and pilot.route[1] == "",
+			f"helm: the last plot wins, and a planet GALAXY doesn't list isn't a destination ({pilot.route})")
+		pilot.sock.sendall(plot(sol, "Earth"))
+		local = pilot.hold(3, 0, until=lambda s: pilot.route == ([], "Earth"))
+		result(local is not None, f"helm: a planet in the ship's own system clears the route and stays the destination ({pilot.route})")
+		pilot.sock.sendall(plot(alpha))
+		pilot.hold(3, 0, until=lambda s: pilot.route_names() == ["Alpha Centauri"])
+
+		pilot.hold(1, 0, until=lambda s: False)
+		pilot.sock.sendall(depart(1, False))
+		checked = pilot.answer(1)
+		result(checked is not None and checked[1] == READY_TO_GO and pilot.last.landed,
+			f"helm: DEPART checks without taking off ({checked})")
+		pilot.sock.sendall(depart(2, True, "a warning nobody saw"))
+		changed = pilot.answer(2)
+		result(changed is not None and changed[1] == CHANGED and pilot.last.landed,
+			f"helm: DEPART with a different accepted text doesn't launch ({changed})")
+		pilot.sock.sendall(depart(3, True, ""))
+		launched = pilot.answer(3)
+		flying = pilot.hold(10, 0, until=lambda s: not s.landed and s.ship())
+		result(launched is not None and launched[1] == LAUNCHED and flying is not None,
+			f"helm: DEPART takes off when nothing changed ({launched})")
+		pilot.sock.sendall(depart(4, False))
+		blocked = pilot.answer(4)
+		result(blocked is not None and blocked[1] == BLOCKED, f"helm: DEPART in flight is blocked ({blocked})")
+		result(not [d for d in pilot.departures if d[0] == 0], "helm: no forced-launch notice for the Helm's take-off")
+	except (OSError, EOFError, TypeError, IndexError, ValueError) as error:
+		result(False, f"{name} stopped: {error!r}\n" + pilot.server.output()[-2000:])
+	finally:
+		status, output = pilot.close()
+		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
+
+
+def scenario_departure_warnings():
+	"""Pre-flight warnings come back as text, and only that text launches."""
+	name = "departure warnings"
+	try:
+		pilot = Pilot(name, save="Warn Pilot.txt")
+	except (RuntimeError, OSError, EOFError) as error:
+		result(False, f"{name}: {error}")
+		return
+	try:
+		pilot.hold(2, 0, until=lambda s: False)
+		pilot.sock.sendall(depart(1, False))
+		checked = pilot.answer(1)
+		warned = checked is not None and checked[1] == WARN and "cargo" in checked[2]
+		result(warned, f"{name}: too much cargo is a warning, with Endless Sky's text ({checked})")
+		pilot.sock.sendall(depart(2, True, ""))
+		refused_launch = pilot.answer(2)
+		result(refused_launch is not None and refused_launch[1] == CHANGED and pilot.last.landed,
+			f"{name}: taking off without accepting the warning doesn't launch ({refused_launch})")
+		pilot.sock.sendall(depart(3, True, checked[2] if checked else ""))
+		launched = pilot.answer(3)
+		flying = pilot.hold(10, 0, until=lambda s: not s.landed and s.ship())
+		result(launched is not None and launched[1] == LAUNCHED and flying is not None,
+			f"{name}: accepting the same text launches ({launched})")
+	except (OSError, EOFError, TypeError, IndexError, ValueError) as error:
+		result(False, f"{name} stopped: {error!r}\n" + pilot.server.output()[-2000:])
+	finally:
+		status, output = pilot.close()
+		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
+
+
+def scenario_forced_launch():
+	"""A pilot saved while a mission forces departure leaves at once, and the
+	controller hears about it (DEPARTURE request 0)."""
+	name = "forced launch"
+	try:
+		pilot = Pilot(name, save="Launch Pilot.txt")
+	except (RuntimeError, OSError, EOFError) as error:
+		result(False, f"{name}: {error}")
+		return
+	try:
+		flying = pilot.hold(15, 0, until=lambda s: not s.landed and s.ship())
+		pilot.hold(1, 0, until=lambda s: any(d[0] == 0 for d in pilot.departures))
+		notices = [d for d in pilot.departures if d[0] == 0]
+		result(flying is not None and len(notices) == 1 and notices[0][1] == LAUNCHED,
+			f"{name}: the ship leaves with no take-off key, and one LAUNCHED notice comes ({notices})")
+		result(len(notices) == 1 and notices[0][2] == "Test Escort",
+			f"{name}: the notice names the mission kept in the save ({notices})")
+	except (OSError, EOFError, TypeError, IndexError, ValueError) as error:
+		result(False, f"{name} stopped: {error!r}\n" + pilot.server.output()[-2000:])
+	finally:
+		status, output = pilot.close()
+		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
+
+
 def angle_gap(a, b):
 	return abs((a - b + 180) % 360 - 180)
 
@@ -435,6 +614,12 @@ def scenario_flight_commands():
 		# STOP is shift+BACK, translated by the engine's own key handling.
 		stopped = pilot.hold(20, BIT["SHIFT"] | BIT["BACK"], until=lambda s: s.speed() < 0.2)
 		result(stopped is not None, f"held SHIFT+BACK stops the flagship (speed {pilot.last.speed():.2f})")
+		# STOP has its own bit too, for a crew whose merged keys can't keep SHIFT.
+		pilot.hold(1.5, BIT["FORWARD"])
+		moving = pilot.last.speed()
+		stopped = pilot.hold(20, BIT["STOP"], until=lambda s: s.speed() < 0.2)
+		result(moving > 1 and stopped is not None,
+			f"held STOP stops the flagship ({moving:.2f} to {pilot.last.speed():.2f})")
 
 		# Mouse turning with no aim point steers nowhere. The stop autopilot
 		# keeps correcting for a moment after the speed check, so let the ship
@@ -791,6 +976,18 @@ refused("a COMMAND with a non-finite aim point is refused",
 refused("a malformed COMMAND is refused",
 	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(frame(COMMAND, b"\x01"))),
 	"malformed COMMAND")
+refused("a malformed PLOT is refused",
+	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(frame(PLOT, b"\x01"))),
+	"malformed PLOT")
+refused("a DEPART with request 0 is refused",
+	lambda sock, token: (handshake(sock, token), read_frame(sock), sock.sendall(depart(0, False))),
+	"request 0")
+refused("a DEPART with an unknown mode is refused",
+	lambda sock, token: (handshake(sock, token), read_frame(sock),
+		sock.sendall(frame(DEPART, struct.pack("<IB", 1, 7) + string("")))), "unknown mode")
+scenario_helm()
+scenario_departure_warnings()
+scenario_forced_launch()
 scenario_flight_commands()
 scenario_jump(True)
 scenario_jump(False)

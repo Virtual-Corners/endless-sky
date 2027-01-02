@@ -169,6 +169,39 @@ TEST_CASE( "COMMAND fields are checked", "[protocol]" ) {
 		CHECK_FALSE( Protocol::ParseCommand(full.substr(0, length), valid, input, error) );
 }
 
+TEST_CASE( "PLOT and DEPART fields are checked", "[protocol]" ) {
+	std::string error;
+	auto plotBody = [](uint16_t system, const std::string &planet) {
+		return Body(Protocol::Writer(Protocol::Type::PLOT).U16(system).Str(planet).Finish());
+	};
+	Protocol::Plot plot;
+	REQUIRE( Protocol::ParsePlot(plotBody(3, "Earth"), plot, error) );
+	CHECK( plot.system == 3 );
+	CHECK( plot.planet == "Earth" );
+	REQUIRE( Protocol::ParsePlot(plotBody(Protocol::NO_SYSTEM, ""), plot, error) );
+	// A planet needs a system, and the planet name is bounded.
+	CHECK_FALSE( Protocol::ParsePlot(plotBody(Protocol::NO_SYSTEM, "Earth"), plot, error) );
+	const std::string longName(Protocol::MAX_PLANET_NAME + 1, 'p');
+	CHECK_FALSE( Protocol::ParsePlot(plotBody(1, longName), plot, error) );
+	CHECK_FALSE( Protocol::ParsePlot(plotBody(1, "") + "x", plot, error) );
+
+	auto departBody = [](uint32_t request, uint8_t mode, const std::string &text) {
+		return Body(Protocol::Writer(Protocol::Type::DEPART).U32(request).U8(mode).Str(text).Finish());
+	};
+	Protocol::Depart depart;
+	REQUIRE( Protocol::ParseDepart(departBody(7, 1, "sell cargo"), depart, error) );
+	CHECK( depart.request == 7 );
+	CHECK( depart.mode == Protocol::DepartMode::TAKE_OFF );
+	CHECK( depart.accepted == "sell cargo" );
+	CHECK_FALSE( Protocol::ParseDepart(departBody(0, 0, ""), depart, error) );
+	CHECK_FALSE( Protocol::ParseDepart(departBody(1, 2, ""), depart, error) );
+	const std::string longText(Protocol::MAX_DEPART_TEXT + 1, 't');
+	CHECK_FALSE( Protocol::ParseDepart(departBody(1, 0, longText), depart, error) );
+	const std::string full = departBody(1, 0, "x");
+	for(size_t length = 0; length < full.size(); ++length)
+		CHECK_FALSE( Protocol::ParseDepart(full.substr(0, length), depart, error) );
+}
+
 TEST_CASE( "Long strings are cut at a UTF-8 character boundary", "[protocol]" ) {
 	// 65534 ASCII bytes, then a two-byte character that would straddle the limit.
 	const std::string text = std::string(65534, 'a') + "\xC3\xA9";
@@ -222,6 +255,10 @@ TEST_CASE( "Random bytes never crash the parser", "[protocol][fuzz]" ) {
 				Protocol::ParsePing(body, nonce, error);
 				Protocol::Input input;
 				Protocol::ParseCommand(body, (uint64_t(1) << 30) - 1, input, error);
+				Protocol::Plot plot;
+				Protocol::ParsePlot(body, plot, error);
+				Protocol::Depart depart;
+				Protocol::ParseDepart(body, depart, error);
 				CHECK( body.size() < Protocol::MAX_CONTROLLER_FRAME );
 			}
 		}

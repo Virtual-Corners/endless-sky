@@ -38,6 +38,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "PlayerInfoPanel.h"
 #include "Port.h"
 #include "Preferences.h"
+#include "server/Protocol.h"
 #include "Ship.h"
 #include "ShipyardPanel.h"
 #include "Shop.h"
@@ -467,6 +468,26 @@ void PlanetPanel::CheckWarningsAndTakeOff()
 		ship->SetIsParked(true);
 	absentCannotFly.clear();
 
+	const string warnings = DepartureWarnings();
+	if(!warnings.empty())
+	{
+		// Pool cargo together, so that the cargo number on the trading panel
+		// is still accurate while the popup is active.
+		player.PoolCargo();
+		GetUI().Push(DialogPanel::CallFunctionOnExit(this, &PlanetPanel::WarningsDialogCallback, warnings));
+		return;
+	}
+
+	// There was no need to ask the player whether we can get rid of anything,
+	// so go ahead and take off.
+	TakeOff(false);
+}
+
+
+
+string PlanetPanel::DepartureWarnings()
+{
+	ostringstream out;
 	// Check for items that would be sold, or mission passengers that would be abandoned on-planet.
 	// Before distributing cargo to the player's fleet, determine if their pooled cargo hold is overflowing.
 	// If it isn't and later on we can't fit certain cargo, that's because the player has an item that's
@@ -514,7 +535,6 @@ void PlanetPanel::CheckWarningsAndTakeOff()
 	if(nonJumpCount > 0 || missionCargoToSell > 0 || outfitsToSell > 0 || commoditiesToSell > 0 || overbooked > 0
 		|| !leftUniques.empty())
 	{
-		ostringstream out;
 		auto ListUniques = [&out] (const map<const Outfit *, int> &uniques)
 		{
 			const int detailedSize = (uniques.size() > 5 ? 4 : uniques.size());
@@ -598,16 +618,9 @@ void PlanetPanel::CheckWarningsAndTakeOff()
 			out << " that you do not have space for.";
 		}
 		out << "\nAre you sure you want to continue?";
-		// Pool cargo together, so that the cargo number on the trading panel
-		// is still accurate while the popup is active.
-		player.PoolCargo();
-		GetUI().Push(DialogPanel::CallFunctionOnExit(this, &PlanetPanel::WarningsDialogCallback, out.str()));
-		return;
+		return out.str();
 	}
-
-	// There was no need to ask the player whether we can get rid of anything,
-	// so go ahead and take off.
-	TakeOff(false);
+	return "";
 }
 
 
@@ -620,7 +633,7 @@ void PlanetPanel::WarningsDialogCallback(const bool isOk)
 
 
 
-void PlanetPanel::TakeOff(const bool distributeCargo)
+bool PlanetPanel::TakeOff(const bool distributeCargo)
 {
 	flightChecks.clear();
 	player.Save();
@@ -632,5 +645,116 @@ void PlanetPanel::TakeOff(const bool distributeCargo)
 		if(selectedPanel)
 			GetUI().Pop(selectedPanel.get());
 		GetUI().Pop(this);
+		return true;
 	}
+	return false;
+}
+
+
+
+// Server mode's take-off, in TakeOffIfReady's order, with each dialog's text
+// returned instead of shown. A warning the controller has accepted (the same
+// text) lets the ship go, as pressing OK on it would; any other change comes
+// back as CHANGED, so nobody launches past a warning they didn't see.
+PlanetPanel::ServerDeparture PlanetPanel::ServerDepart(bool launch, const string &accepted)
+{
+	using Status = ServerDeparture::Status;
+	ServerDeparture result;
+	if(!GetUI().IsTop(this))
+	{
+		result.status = Status::BLOCKED;
+		result.text = "A dialog or conversation is open.";
+		return result;
+	}
+	requestedLaunch = false;
+	absentCannotFly.clear();
+	// The planet screen offers no departure without a ship to fly, and the
+	// warnings below read the flagship.
+	const Ship *flagship = player.Flagship();
+	if(!flagship || !flagship->CanBeFlagship())
+	{
+		result.status = Status::BLOCKED;
+		result.text = "You have no ship that can fly as your flagship.";
+		return result;
+	}
+
+	if(const Mission *mission = player.MissionToOffer(Mission::LANDING))
+	{
+		result.status = Status::BLOCKED;
+		result.text = "A mission offer is waiting: " + mission->DisplayName() + ".";
+		return result;
+	}
+	if(player.ShouldLaunch())
+	{
+		if(launch && TakeOff(true))
+			result.status = Status::LAUNCHED;
+		return result;
+	}
+
+	string text;
+	flightChecks = player.FlightCheck();
+	string absent;
+	for(const auto &[ship, checks] : flightChecks)
+	{
+		const string &check = checks.front();
+		if(check.back() != '!')
+			continue;
+		if(ship->GetSystem() != &system)
+		{
+			absent += (absent.empty() ? "" : ", ") + ship->GivenName();
+			absentCannotFly.push_back(ship);
+		}
+		else
+		{
+			result.status = Status::BLOCKED;
+			result.text = ship->GivenName() + " can't fly (" + check + ").";
+			return result;
+		}
+	}
+	if(!absent.empty())
+		text = "Some of your ships in other systems are not able to fly:\n" + absent
+			+ "\nDo you want to park those ships and depart?";
+	if(player.FleetCost() > player.FleetCapacity())
+	{
+		result.status = Status::BLOCKED;
+		result.text = "The escorts that you currently have active put you over your fleet capacity.";
+		return result;
+	}
+
+	const string warnings = DepartureWarnings();
+	if(!warnings.empty())
+		text += (text.empty() ? "" : "\n\n") + warnings;
+	if(text.size() > Protocol::MAX_DEPART_TEXT)
+	{
+		// DEPART can't accept more than this, so no take-off could match it.
+		player.PoolCargo();
+		result.status = Status::BLOCKED;
+		result.text = "The pre-flight warnings are too long to show. Park some ships and try again.";
+		return result;
+	}
+	result.text = text;
+	result.status = text.empty() ? Status::READY : Status::WARN;
+	if(launch && text != accepted)
+		result.status = Status::CHANGED;
+	else if(launch)
+	{
+		for(const auto &ship : absentCannotFly)
+			ship->SetIsParked(true);
+		absentCannotFly.clear();
+		// With no warnings the cargo is already distributed, as in
+		// CheckWarningsAndTakeOff. With them, pool it first, as that function
+		// does before its dialog: PlayerInfo::TakeOff works out what was sold
+		// (and its cost basis) from the pooled hold.
+		if(!warnings.empty())
+			player.PoolCargo();
+		if(TakeOff(!warnings.empty()))
+		{
+			result.status = Status::LAUNCHED;
+			return result;
+		}
+		result.status = Status::BLOCKED;
+		result.text = "The ship couldn't take off.";
+	}
+	player.PoolCargo();
+	return result;
 }

@@ -18,12 +18,15 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../Command.h"
 #include "../DataFile.h"
 #include "../DataNode.h"
+#include "../DistanceMap.h"
 #include "../Files.h"
 #include "../GameData.h"
 #include "../Logger.h"
 #include "../MainPanel.h"
 #include "../image/MaskManager.h"
 #include "../PilotProfile.h"
+#include "../Planet.h"
+#include "../PlanetPanel.h"
 #include "../PlayerInfo.h"
 #include "../PluginManager.h"
 #include "../Preferences.h"
@@ -33,9 +36,13 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "ServerLink.h"
 #include "ServerSave.h"
 #include "ServerScript.h"
+#include "ServerState.h"
+#include "../Ship.h"
 #include "../image/SpriteLoadManager.h"
 #include "SpriteManifest.h"
 #include "../image/SpriteSet.h"
+#include "../StellarObject.h"
+#include "../System.h"
 #include "../TaskQueue.h"
 #include "TickClock.h"
 #include "../UI.h"
@@ -99,6 +106,53 @@ namespace {
 		string newFirst;
 		string newLast;
 	};
+
+
+	// Plot a route to a system, as a plain click on Endless Sky's map does
+	// (MapPanel::Select without Shift or Ctrl): no system, or the one the ship
+	// is in or jumping to, clears the plan. A system with no known route is
+	// ignored. The destination planet applies when it's in the final system,
+	// and only if GALAXY lists it there; naming one in the system the ship is
+	// in (or jumping to) clears the route and keeps that planet as the
+	// destination.
+	void Plot(PlayerInfo &player, const System *target, const string &planetName)
+	{
+		Ship *flagship = player.Flagship();
+		if(!flagship)
+			return;
+		const auto offered = [&player, &planetName](const System &system) -> const Planet * {
+			if(!planetName.empty())
+				for(const Planet *planet : ServerState::OfferedPlanets(player, system))
+					if(planet->DisplayName() == planetName)
+						return planet;
+			return nullptr;
+		};
+		vector<const System *> &plan = player.TravelPlan();
+		const bool isJumping = flagship->IsEnteringHyperspace();
+		const System *source = isJumping ? flagship->GetTargetSystem() : player.GetSystem();
+		if(!target || target == source)
+		{
+			plan.clear();
+			if(!isJumping)
+				flagship->SetTargetSystem(nullptr);
+			else
+				plan.push_back(source);
+			player.SetTravelDestination(target ? offered(*target) : nullptr);
+			return;
+		}
+		if(plan.empty() || plan.front() != target)
+		{
+			DistanceMap distance(player);
+			if(!distance.HasRoute(*target))
+				return;
+			if(!isJumping)
+				flagship->SetTargetSystem(nullptr);
+			plan = distance.Plan(*target);
+			if(isJumping)
+				plan.push_back(source);
+		}
+		player.SetTravelDestination(offered(*target));
+	}
 
 
 	// Parse a whole positive integer, rejecting signs, junk, and overflow.
@@ -455,6 +509,10 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		bool controllerClosed = false;
 		bool takeOffHeld = false;
 		bool takeOffPending = false;
+		// A launch a mission forced (its name, if known), reported once the
+		// ship is in flight.
+		bool forcedLaunch = false;
+		string forcedBy;
 		ServerInput::Reset();
 		// Per-tick work, from the start of a tick to its sleep. CPU time is the
 		// whole process's (every thread), as std::clock reports it on Linux.
@@ -512,6 +570,41 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 					takeOffPending = false;
 				}
 			}
+			if(options.port)
+			{
+				// An index outside the last GALAXY is ignored, not read as "clear".
+				for(const Protocol::Plot &plot : link.TakePlots())
+				{
+					const System *target = plot.system == Protocol::NO_SYSTEM ? nullptr
+						: link.GalaxySystem(plot.system);
+					if(target || plot.system == Protocol::NO_SYSTEM)
+						Plot(player, target, plot.planet);
+				}
+				// Departures go through the planet panel, found by place as above.
+				const auto &stack = gamePanels.Stack();
+				for(const Protocol::Depart &depart : link.TakeDeparts())
+				{
+					using Status = Protocol::DepartureStatus;
+					if(!player.GetPlanet())
+						link.SendDeparture(depart.request, Status::BLOCKED, "The ship isn't landed.");
+					else if(stack.size() < 2 || stack[0] != mainPanel)
+						link.SendDeparture(depart.request, Status::BLOCKED, "The planet screen isn't open yet.");
+					else
+					{
+						auto *planetPanel = static_cast<PlanetPanel *>(stack[1].get());
+						const PlanetPanel::ServerDeparture result = planetPanel->ServerDepart(
+							depart.mode == Protocol::DepartMode::TAKE_OFF, depart.accepted);
+						link.SendDeparture(depart.request, static_cast<Status>(result.status), result.text);
+					}
+				}
+				// Landed, this says whether the coming take-off is forced; a flag
+				// that clears without a take-off cancels the notice.
+				if(player.GetPlanet())
+				{
+					forcedLaunch = player.ShouldLaunch();
+					forcedBy = forcedLaunch ? player.LaunchingMission() : string();
+				}
+			}
 			queue.ProcessSyncTasks();
 			// Sprites the game loads on demand (only when images are loaded).
 			SpriteLoadManager::LoadingQueue().ProcessSyncTasks();
@@ -521,6 +614,11 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 			// Finish this tick's physics before timing it, so a slow step shows
 			// up as an overrun and the next tick starts from settled state.
 			mainPanel->GetEngine().Wait();
+			if(options.port && forcedLaunch && !player.GetPlanet())
+			{
+				link.SendDeparture(0, Protocol::DepartureStatus::LAUNCHED, forcedBy);
+				forcedLaunch = false;
+			}
 			if(options.port)
 			{
 				string error;

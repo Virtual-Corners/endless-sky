@@ -22,9 +22,11 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 class Engine;
 class PlayerInfo;
+class System;
 
 
 
@@ -59,6 +61,14 @@ public:
 	Status Poll(uint64_t tick, std::string &error);
 	// Send this tick's state if it's due, and flush what's pending.
 	Status SendState(uint64_t tick, const PlayerInfo &player, const Engine &engine, std::string &error);
+	// Route plots and departure requests received since the last call, in
+	// order. Server mode acts on them where it can reach the player and panels.
+	std::vector<Protocol::Plot> TakePlots();
+	std::vector<Protocol::Depart> TakeDeparts();
+	// The system at an index of the last GALAXY sent, or null.
+	const System *GalaxySystem(uint16_t index) const;
+	// Queue a DEPARTURE answer; it goes with the next flush.
+	void SendDeparture(uint32_t request, Protocol::DepartureStatus status, const std::string &text);
 	// Send an ERROR message (best effort) and close the connection.
 	void Fail(const std::string &message);
 	// Print every message as text (development builds only).
@@ -82,4 +92,6 @@ private:
 	std::string outgoing;
 	Protocol::FrameDecoder decoder{Protocol::MAX_CONTROLLER_FRAME};
 	ServerState state;
+	std::vector<Protocol::Plot> plots;
+	std::vector<Protocol::Depart> departs;
 };

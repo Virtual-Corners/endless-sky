@@ -40,6 +40,10 @@ namespace ServerInput {
 		AIM_TURRET_HOLD, FIGHT, GATHER, HOLD_POSITION, HOLD_FIRE, AMMO, HARVEST,
 		// Server mode only: leave the planet (the planet panel's depart key).
 		TAKE_OFF,
+		// Endless Sky's "Stop your ship", which the windowed game reads as
+		// Shift+BACK. Its own bit lets a crew's merged input keep it when
+		// another player holds an unshifted key.
+		STOP,
 		BIT_COUNT
 	};
 	// BOARD, HAIL, and SCAN open screens (boarding, hailing, scan results) that
@@ -51,6 +55,7 @@ namespace ServerInput {
 	constexpr std::chrono::milliseconds STALE_AFTER{250};
 
 	// The engine commands for a wire bitmask (TAKE_OFF has no engine command).
+	// STOP is the engine's own stop command.
 	Command ToCommand(uint64_t bits);
 
 	// Store the controller's latest input.
