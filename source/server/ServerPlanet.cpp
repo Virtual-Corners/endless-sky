@@ -127,7 +127,7 @@ Protocol::Traded ServerPlanet::Trade(PlayerInfo &player, const Protocol::Trade &
 	}
 	if(!planetPanelOnTop)
 	{
-		result.text = "A message is waiting for an answer.";
+		result.text = "A conversation or message is open over the planet screen, and the crew can't answer it yet.";
 		return result;
 	}
 	if(!planet->CanUseServices() || !planet->GetPort().HasService(Port::ServicesType::Trading)
@@ -147,7 +147,7 @@ Protocol::Traded ServerPlanet::Trade(PlayerInfo &player, const Protocol::Trade &
 	const int64_t price = system->Trade(type);
 	if(!price)
 	{
-		result.text = type + " isn't traded here.";
+		result.text = Clip(type + " isn't traded here.");
 		return result;
 	}
 	int64_t amount = trade.amount;
@@ -166,7 +166,7 @@ Protocol::Traded ServerPlanet::Trade(PlayerInfo &player, const Protocol::Trade &
 		amount = max<int64_t>(amount, -player.Cargo().Get(type));
 		if(!amount)
 		{
-			result.text = "There's no " + type + " aboard to sell.";
+			result.text = Clip("There's no " + type + " aboard to sell.");
 			return result;
 		}
 		player.AdjustBasis(type, player.GetBasis(type, amount));
@@ -246,8 +246,9 @@ void ServerPlanet::PickNews(const PlayerInfo &player, const Planet &planet)
 			matches.push_back(&it.second);
 	if(matches.empty())
 		return;
-	// Its own generator: a draw from Endless Sky's would move every seeded
-	// run's later choices.
+	// The item from its own generator, as one less draw from Endless Sky's;
+	// its phrases and portrait still draw from Endless Sky's, so landing
+	// still moves seeded runs' later choices.
 	const News *news = matches[uniform_int_distribution<size_t>(0, matches.size() - 1)(newsRandom)];
 	const Sprite *portrait = news->Portrait();
 	newsPortrait = portrait ? portrait->Name() : string();

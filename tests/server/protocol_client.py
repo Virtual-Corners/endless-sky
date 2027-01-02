@@ -732,6 +732,19 @@ def scenario_planet():
 		result(bought and bought[0][1] == 0 and bought[0][2] == 1 and launched is not None
 			and launched[1] == LAUNCHED,
 			f"{name}: a TRADE just before a DEPART trades, then the ship leaves ({bought}, {launched})")
+		# And the other way round, once landed again: the take-off first.
+		pilot.hold(1, 0)
+		pilot.press(BIT["LAND"])
+		pilot.hold(60, 0, until=lambda s: s.landed)
+		before = len(pilot.planets)
+		pilot.hold(10, 0, until=lambda s: len(pilot.planets) > before)
+		pilot.sock.sendall(depart(11, True, "") + trade(12, food, 1))
+		launched = pilot.answer(11)
+		late = [t for t in pilot.trades if t[0] == 12] if pilot.hold(5, 0,
+			until=lambda s: any(t[0] == 12 for t in pilot.trades)) else []
+		result(launched is not None and launched[1] == LAUNCHED and late and late[0][1] == 1
+			and "isn't landed" in late[0][3],
+			f"{name}: a TRADE just after a DEPART finds the ship gone ({launched}, {late})")
 	finally:
 		status, output = pilot.close()
 		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
@@ -763,7 +776,7 @@ def scenario_planet_conversation():
 		pilot.hold(2, 0)
 		covered = pilot.trade(1, food, 1)
 		result(landed is not None and covered is not None and covered[1] == 1
-			and "waiting for an answer" in covered[3],
+			and "can't answer it yet" in covered[3],
 			f"{name}: a TRADE under the spaceport's conversation is refused "
 			f"({landed and landed.planet}, {covered})")
 	finally:
@@ -772,7 +785,9 @@ def scenario_planet_conversation():
 
 
 def scenario_port_restores():
-	"""Landing restores what the port offers (plfx): a worn ship leaves Earth full."""
+	"""A worn ship leaves Earth full (plfx). Snapshots carry no stats while
+	landed, and take-off applies the port's recharges too, so this checks
+	what the port restores, not whether landing or take-off did it."""
 	name = "port restores"
 	try:
 		pilot = Pilot(name, save="Worn Pilot.txt")
@@ -1015,9 +1030,10 @@ def scenario_alerts(script_name, bits, checks, save="Alert Pilot.txt"):
 		# Seed 1 brings the pirates in range within the script's window; of
 		# seeds 1 to 8, 1, 2, and 4 pass all three scripts. Anything that draws
 		# random numbers changes which seeds work (animated sprites' random
-		# start frames moved it off seed 3; the spaceport news draws from its
-		# own generator so it doesn't): if the data or AI changes, probe
-		# seeds with only these scenarios and pick another.
+		# start frames moved it off seed 3; the spaceport news's phrases and
+		# portrait draw on landing, its item from its own generator): if the
+		# data or AI changes, probe seeds with only these scenarios and pick
+		# another.
 		pilot = Pilot(name, save=save,
 			extra=("--rngseed", "1", "--tq-threads", "1", "--server-script", script))
 	except (RuntimeError, OSError, EOFError) as error:

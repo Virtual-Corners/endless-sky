@@ -208,7 +208,7 @@ The answer to a `TRADE`, before the next `SNAPSHOT`.
 | request | u32 | The `TRADE` it answers. |
 | status | u8 | 0 done, 1 refused. |
 | amount | i32 | Tons bought (positive) or sold (negative); 0 when refused. |
-| text | str | Why it was refused: not landed, the planet screen not open yet, a message or conversation waiting for an answer, no trading here, no such commodity, not traded here, the hold full, too few credits, or none aboard to sell. |
+| text | str | Why it was refused: not landed, the planet screen not open yet, a message or conversation open over the planet screen, no trading here, no such commodity, not traded here, the hold full, too few credits, or none aboard to sell. |
 
 ### `SNAPSHOT` (0x21)
 
