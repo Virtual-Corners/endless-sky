@@ -1,0 +1,13 @@
+# The main view's drawing data (mvds), for scenario_view in
+# protocol_client.py: take off from Earth, thrust, then place Republic and
+# pirate fleets in Sol through Endless Sky's own NPC code so ships of two
+# swizzles fight, fire, and explode near the flagship.
+script
+	at 30 key d
+	at 150 expect flying
+	at 160 spawn Republic "Large Republic" 3
+	at 160 spawn Pirate "Large Northern Pirates" 4
+	at 170 command "Forward thrust" 60
+	at 500 expect flying
+	at 510 spawn Pirate "Large Northern Pirates" 3
+	at 870 expect flying

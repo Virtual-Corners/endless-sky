@@ -20,6 +20,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "Angle.h"
 #include "Point.h"
 
+#include <cstdint>
+
 class Effect;
 
 
@@ -35,8 +37,16 @@ public:
 	// Step the effect forward.
 	void Move();
 
+	// server-mode hook: a number no other visual in this process has, for the
+	// state stream (Endless Sky keeps visuals in a vector with no identity).
+	uint32_t StreamId() const;
+
 
 private:
+	// server-mode hook: see StreamId().
+	static uint32_t NextStreamId();
+	uint32_t streamId = NextStreamId();
+
 	Angle spin;
 	int lifetime = 0;
 };
