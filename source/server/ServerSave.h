@@ -37,8 +37,9 @@ namespace ServerSave {
 	// failed saves), restore its newest backup under the save's name. Points
 	// recent.txt at the save. Returns what it did, for the log, or "".
 	std::string RecoverRecent();
-	// Whether the saves folder holds any save or backup. A new pilot is never
-	// started over one: that would bury a career that failed to load.
+	// Whether the config ever had a pilot: recent.txt, or any save or backup
+	// in the saves folder. A new pilot is never started over one: that would
+	// bury a career that failed to load.
 	bool HasSaves();
 	// Whether a pilot name part is safe for a file name: 1 to 32 ASCII letters
 	// and digits.

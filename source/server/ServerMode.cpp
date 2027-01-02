@@ -400,7 +400,7 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 			}
 			if(ServerSave::HasSaves())
 			{
-				Log("the saves folder has saves, but none could be loaded; not starting a new pilot over them.",
+				Log("this config had a pilot, but it couldn't be loaded; not starting a new pilot over it.",
 					Logger::Level::ERROR);
 				return 1;
 			}

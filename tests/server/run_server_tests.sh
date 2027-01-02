@@ -278,9 +278,20 @@ rm -rf "${CONFIG}"
 CONFIG=$(new_config)
 mv "${CONFIG}/saves/Server Pilot.txt" "${CONFIG}/saves/Server Pilot~~previous-spaceport.txt"
 OUTPUT=$(run_server --server-ticks 60 --server-new-pilot Server Pilot --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
-[ "${STATUS}" -ne 0 ] && echo "${OUTPUT}" | grep -q "not starting a new pilot over them" \
+[ "${STATUS}" -ne 0 ] && echo "${OUTPUT}" | grep -q "not starting a new pilot over it" \
   && [ ! -e "${CONFIG}/saves/Server Pilot.txt" ] \
   && pass "a career that fails to load isn't replaced by a new pilot" \
+  || fail "expected a refusal, got ${STATUS}: $(echo "${OUTPUT}" | tail -n 5)"
+rm -rf "${CONFIG}"
+
+# Test 20: a config restored without its saves folder still had a pilot
+# (recent.txt), so no new pilot replaces it.
+CONFIG=$(new_config)
+rm -rf "${CONFIG}/saves"
+OUTPUT=$(run_server --server-ticks 60 --server-new-pilot Server Pilot --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -ne 0 ] && echo "${OUTPUT}" | grep -q "not starting a new pilot over it" \
+  && [ ! -e "${CONFIG}/saves/Server Pilot.txt" ] \
+  && pass "a config that had a pilot never gets a new one" \
   || fail "expected a refusal, got ${STATUS}: $(echo "${OUTPUT}" | tail -n 5)"
 rm -rf "${CONFIG}"
 

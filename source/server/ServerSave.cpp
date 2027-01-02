@@ -81,7 +81,8 @@ namespace {
 		for(const filesystem::path &path : Files::List(Files::Saves()))
 		{
 			const string name = path.filename().string();
-			if(name.ends_with(".txt") && name.find("~~") == string::npos)
+			// Backups (~~previous-N) and snapshots (Name~Title) have a "~".
+			if(name.ends_with(".txt") && name.find('~') == string::npos)
 				out.push_back(path);
 		}
 		return out;
@@ -179,6 +180,10 @@ string ServerSave::RecoverRecent()
 
 bool ServerSave::HasSaves()
 {
+	// recent.txt is written with every save, so a config that has one had a
+	// pilot, even if its saves folder didn't come back from a restore.
+	if(Files::Exists(Files::Config() / "recent.txt"))
+		return true;
 	for(const filesystem::path &path : Files::List(Files::Saves()))
 		if(path.filename().string().ends_with(".txt"))
 			return true;
