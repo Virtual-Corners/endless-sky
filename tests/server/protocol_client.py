@@ -32,7 +32,7 @@ import tempfile
 import time
 
 EXECUTABLE, RESOURCES, MANIFEST, CONFIG_TEMPLATE, FLIGHT = sys.argv[1:6]
-VERSION = 6
+VERSION = 7
 MAGIC = 0x56535345
 HELLO, AUTH, READY, PING, PONG, SPRITE, SNAPSHOT, SYSTEM, ERROR = 1, 2, 3, 0x10, 0x11, 0x20, 0x21, 0x22, 0x7F
 COMMAND = 0x30
@@ -45,7 +45,7 @@ SHIP, EFFECT = 1, 7
 KEYS = ["FORWARD", "LEFT", "RIGHT", "BACK", "AFTERBURNER", "PRIMARY", "SECONDARY", "SELECT", "LAND", "BOARD", "HAIL",
 	"SCAN", "JUMP", "FLEET_JUMP", "TARGET", "NEAREST", "NEAREST_ASTEROID", "DEPLOY", "CLOAK", "AUTOSTEER", "SHIFT",
 	"MOUSE_TURNING_HOLD", "AIM_TURRET_HOLD", "FIGHT", "GATHER", "HOLD_POSITION", "HOLD_FIRE", "AMMO", "HARVEST",
-	"TAKE_OFF", "STOP"]
+	"TAKE_OFF", "STOP", "TURRET_TRACKING"]
 BIT = {name: 1 << i for i, name in enumerate(KEYS)}
 FAILED = 0
 
@@ -620,6 +620,18 @@ def scenario_flight_commands():
 		stopped = pilot.hold(20, BIT["STOP"], until=lambda s: s.speed() < 0.2)
 		result(moving > 1 and stopped is not None,
 			f"held STOP stops the flagship ({moving:.2f} to {pilot.last.speed():.2f})")
+
+		# Turret tracking: each press toggles Endless Sky's setting, which the
+		# snapshot's bit 3 shows (focused, the default, is set).
+		before = pilot.last.flags & 8
+		pilot.hold(0.5, BIT["TURRET_TRACKING"])
+		toggled = pilot.last.flags & 8
+		pilot.hold(0.5, BIT["TURRET_TRACKING"])
+		held = pilot.last.flags & 8
+		back = pilot.press(0).flags & 8
+		back = pilot.press(BIT["TURRET_TRACKING"]).flags & 8
+		result(before and not toggled and not held and back,
+			f"TURRET_TRACKING toggles turret tracking once per press, not while held (flags {before}, {toggled}, {held}, {back})")
 
 		# Mouse turning with no aim point steers nowhere. The stop autopilot
 		# keeps correcting for a moment after the speed check, so let the ship

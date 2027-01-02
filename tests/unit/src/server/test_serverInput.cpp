@@ -52,6 +52,9 @@ TEST_CASE( "Wire bits map to the engine's commands", "[serverInput]" ) {
 	CHECK_FALSE( ServerInput::ToCommand(Wire(ServerInput::TAKE_OFF)) );
 	CHECK( Same(ServerInput::ToCommand(Wire(ServerInput::STOP)), Command::STOP) );
 	CHECK( ServerInput::VALID_BITS & Wire(ServerInput::STOP) );
+	// TURRET_TRACKING toggles a setting in server mode: no engine command.
+	CHECK_FALSE( ServerInput::ToCommand(Wire(ServerInput::TURRET_TRACKING)) );
+	CHECK( ServerInput::VALID_BITS & Wire(ServerInput::TURRET_TRACKING) );
 	// Every wire bit below TAKE_OFF maps to its own engine command.
 	const uint64_t all = (uint64_t(1) << ServerInput::TAKE_OFF) - 1;
 	for(int bit = 0; bit < ServerInput::TAKE_OFF; ++bit)

@@ -44,6 +44,9 @@ namespace ServerInput {
 		// Shift+BACK. Its own bit lets a crew's merged input keep it when
 		// another player holds an unshifted key.
 		STOP,
+		// Endless Sky's "Toggle turret tracking", a main-panel key the engine
+		// never reads: server mode toggles the setting on each press.
+		TURRET_TRACKING,
 		BIT_COUNT
 	};
 	// BOARD, HAIL, and SCAN open screens (boarding, hailing, scan results) that
@@ -54,7 +57,8 @@ namespace ServerInput {
 	// A bitmask with no update for this long counts as all keys released.
 	constexpr std::chrono::milliseconds STALE_AFTER{250};
 
-	// The engine commands for a wire bitmask (TAKE_OFF has no engine command).
+	// The engine commands for a wire bitmask (TAKE_OFF and TURRET_TRACKING have
+	// no engine command).
 	// STOP is the engine's own stop command.
 	Command ToCommand(uint64_t bits);
 

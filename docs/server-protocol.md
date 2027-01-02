@@ -2,7 +2,7 @@
 
 Server mode (see `server-mode.md`) is driven by one controller over a socket. This document is the protocol's contract. It's generic: it describes one pilot's universe and knows nothing about any particular front end.
 
-**Protocol version: 6.** Version 2 added the snapshot's flagship-destroyed flag. Version 3 added the snapshot's alert causes. Version 4 added what a client needs to draw the view: each object's animation frame and zoom, each ship's swizzle, engine flags, and cloak, effect objects, and the `MODEL`, `OUTFIT`, `SWIZZLE`, and `SHIP_LOOK` descriptors. Version 5 added what a HUD shows of the target: its shields and hull in the snapshot, and each ship's name, type, and government in `SHIP_LOOK`. Version 6 added the map and take-off: `GALAXY`, `ROUTE`, and `DEPARTURE` from server mode, and `PLOT` and `DEPART` from the controller. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
+**Protocol version: 7.** Version 2 added the snapshot's flagship-destroyed flag. Version 3 added the snapshot's alert causes. Version 4 added what a client needs to draw the view: each object's animation frame and zoom, each ship's swizzle, engine flags, and cloak, effect objects, and the `MODEL`, `OUTFIT`, `SWIZZLE`, and `SHIP_LOOK` descriptors. Version 5 added what a HUD shows of the target: its shields and hull in the snapshot, and each ship's name, type, and government in `SHIP_LOOK`. Version 6 added the map and take-off: `GALAXY`, `ROUTE`, and `DEPARTURE` from server mode, and `PLOT` and `DEPART` from the controller. Version 7 added the `TURRET_TRACKING` key and the snapshot's turret tracking flag. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
 
 ## Connection
 
@@ -185,7 +185,7 @@ Sent on every tick whose number is a multiple of `interval` (from `AUTH`), after
 | Field | Type | Notes |
 |---|---|---|
 | tick | u64 | The tick this snapshot describes. |
-| flags | u8 | Bit 0: landed. Bit 1: the pilot has a flagship. Bit 2: the flagship is destroyed (Endless Sky keeps a destroyed flagship as the pilot's flagship, so bit 1 stays set). |
+| flags | u8 | Bit 0: landed. Bit 1: the pilot has a flagship. Bit 2: the flagship is destroyed (Endless Sky keeps a destroyed flagship as the pilot's flagship, so bit 1 stays set). Bit 3: turret tracking is focused (turrets fire at the flagship's target); clear, opportunistic (each turret fires at what it can hit). |
 | alerts | u8 | What happened to the flagship in flight since the last snapshot. Bit 0: a ship hostile to the pilot has it as its target. Bit 1: a weapon or a hazard hit it (the ship's own shield costs for firing, thrusting, or cloaking don't count). Bit 2: another ship finished a cargo or outfit scan of it. Other bits are 0. Always 0 while landed. |
 | planet | str | The planet landed on, or empty. |
 | flagship | u32 | The flagship's object id, or 0. |
@@ -280,8 +280,9 @@ Server mode hands the held keys to Endless Sky's engine in place of the keyboard
 | 13 | `FLEET_JUMP` | | 28 | `HARVEST` |
 | 14 | `TARGET` | | 29 | `TAKE_OFF` |
 | | | | 30 | `STOP` |
+| | | | 31 | `TURRET_TRACKING` |
 
-Bits 31 to 63 are reserved. `STOP` is Endless Sky's "Stop your ship", which the windowed game gets from Shift+`BACK` (and Shift+`BACK` still works). It has its own bit so a controller merging several players' keys keeps it when another player holds a key Shift would change. `BOARD`, `HAIL`, and `SCAN` keep their numbers but are refused like reserved bits, since they open screens (boarding, hailing, scan results) that the protocol gives the controller no way to close. `AMMO` is refused too: it's a main-screen key (a preference toggle) that the engine never reads. The wire numbering is the protocol's own and doesn't follow Endless Sky's internal command bits.
+Bits 32 to 63 are reserved. `TURRET_TRACKING` is Endless Sky's "Toggle turret tracking", a main-screen key the engine never reads: server mode toggles the "Turret tracking" setting (focused or opportunistic) on each press, and the snapshot's flags show the result. `STOP` is Endless Sky's "Stop your ship", which the windowed game gets from Shift+`BACK` (and Shift+`BACK` still works). It has its own bit so a controller merging several players' keys keeps it when another player holds a key Shift would change. `BOARD`, `HAIL`, and `SCAN` keep their numbers but are refused like reserved bits, since they open screens (boarding, hailing, scan results) that the protocol gives the controller no way to close. `AMMO` is refused too: it's a main-screen key (a preference toggle) that the engine never reads. The wire numbering is the protocol's own and doesn't follow Endless Sky's internal command bits.
 
 `TAKE_OFF` is server mode's own: a new press made while landed presses the planet screen's depart key, so the planet's own departure checks run. A press held while the planet screen isn't on top yet (it opens a tick after landing) waits for it. It's never sent to any other screen: a mission dialog reads that key as "decline". If a departure check opens a warning dialog, the pilot stays landed. Elsewhere `TAKE_OFF` does nothing. A controller that needs the warnings uses `DEPART` instead.
 

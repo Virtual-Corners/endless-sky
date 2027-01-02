@@ -509,6 +509,7 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		bool controllerClosed = false;
 		bool takeOffHeld = false;
 		bool takeOffPending = false;
+		bool trackingHeld = false;
 		// A launch a mission forced (its name, if known), reported once the
 		// ship is in flight.
 		bool forcedLaunch = false;
@@ -558,6 +559,13 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 				else if(!takeOffHeld)
 					takeOffPending = true;
 				takeOffHeld = takeOff;
+				// Toggle turret tracking on each press, as the main panel does for
+				// the key in the windowed game.
+				const bool tracking = ServerInput::HeldBits(ServerInput::Clock::now())
+					& (uint64_t(1) << ServerInput::TURRET_TRACKING);
+				if(tracking && !trackingHeld)
+					Preferences::Toggle(Preferences::TURRETS_FOCUS_FIRE);
+				trackingHeld = tracking;
 				// The build has no RTTI, so the planet panel is found by place: while
 				// landed, the main panel pushes it directly on top of itself, and every
 				// other screen (outfitter, dialogs, conversations) goes above it.
