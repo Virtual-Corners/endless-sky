@@ -21,6 +21,7 @@ Each scenario starts server mode, talks to it, and checks the exit status. Print
 PASS/FAIL lines and exits 1 if any scenario failed.
 """
 
+import math
 import os
 import secrets
 import shutil
@@ -582,6 +583,64 @@ def scenario_forced_launch():
 		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
 
 
+def scenario_turret_aim():
+	"""The turret aim override (held AIM_TURRET_HOLD) points turret fire at the
+	aim point, a world position, as the windowed game aims at the mouse."""
+	name = "turret aim"
+	try:
+		pilot = Pilot(name, save="Turret Pilot.txt")
+	except (RuntimeError, OSError, EOFError) as error:
+		result(False, f"{name}: {error}")
+		return
+	try:
+		result(pilot.take_off(), f"{name}: TAKE_OFF leaves the planet")
+		pilot.hold(3, BIT["STOP"], until=lambda s: s.speed() < 0.2)
+		flagship = pilot.last.flagship
+
+		def fire(offset):
+			"""Hold the override and fire at flagship + offset; the mean
+			direction of the new blaster shots' velocity relative to the ship.
+			Only shots first seen near the flagship count, so other ships'
+			fire in Sol doesn't."""
+			seen, sums, count = set(), [0.0, 0.0], [0]
+			def blaster(o):
+				return o[1] == 5 and pilot.sprites.get(o[2]) == "projectile/blaster"
+			def collect(s):
+				ship = s.ship()
+				for o in s.objects:
+					if blaster(o) and o[0] not in seen:
+						seen.add(o[0])
+						if math.hypot(o[3] - ship[3], o[4] - ship[4]) < 100:
+							count[0] += 1
+							sums[0] += o[5] - ship[5]
+							sums[1] += o[6] - ship[6]
+				return False
+			aim = lambda s: (s.ship()[3] + offset[0], s.ship()[4] + offset[1])
+			# The turret turns at its own rate (3.6 degrees a tick): let it
+			# swing around first, and count only shots fired after that.
+			pilot.hold(1.5, BIT["AIM_TURRET_HOLD"], aim=aim)
+			seen.update(o[0] for o in pilot.last.objects)
+			pilot.hold(1.5, BIT["AIM_TURRET_HOLD"] | BIT["PRIMARY"], aim=aim, until=collect)
+			pilot.hold(0.5, 0, until=collect)
+			return count[0], math.degrees(math.atan2(sums[0], -sums[1])) % 360 if count[0] else None
+
+		east = fire((600.0, 0.0))
+		west = fire((-600.0, 0.0))
+		north = fire((0.0, -600.0))
+		result(east[0] >= 2 and angle_gap(east[1], 90) < 10,
+			f"{name}: held AIM_TURRET_HOLD fires the turret toward an aim point to the east ({east[0]} shots, heading {east[1]})")
+		result(west[0] >= 2 and angle_gap(west[1], 270) < 10,
+			f"{name}: and toward one to the west ({west[0]} shots, heading {west[1]})")
+		result(north[0] >= 2 and angle_gap(north[1], 0) < 10,
+			f"{name}: and toward one to the north ({north[0]} shots, heading {north[1]})")
+		result(pilot.last.flagship == flagship, f"{name}: the same flagship throughout")
+	except (OSError, EOFError, TypeError, IndexError, ValueError) as error:
+		result(False, f"{name} stopped: {error!r}\n" + pilot.server.output()[-2000:])
+	finally:
+		status, output = pilot.close()
+		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
+
+
 def angle_gap(a, b):
 	return abs((a - b + 180) % 360 - 180)
 
@@ -988,6 +1047,7 @@ refused("a DEPART with an unknown mode is refused",
 scenario_helm()
 scenario_departure_warnings()
 scenario_forced_launch()
+scenario_turret_aim()
 scenario_flight_commands()
 scenario_jump(True)
 scenario_jump(False)
