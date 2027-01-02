@@ -2,7 +2,7 @@
 
 Server mode (see `server-mode.md`) is driven by one controller over a socket. This document is the protocol's contract. It's generic: it describes one pilot's universe and knows nothing about any particular front end.
 
-**Protocol version: 4.** Version 2 added the snapshot's flagship-destroyed flag. Version 3 added the snapshot's alert causes. Version 4 added what a client needs to draw the view: each object's animation frame and zoom, each ship's swizzle, engine flags, and cloak, effect objects, and the `MODEL`, `OUTFIT`, `SWIZZLE`, and `SHIP_LOOK` descriptors. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
+**Protocol version: 5.** Version 2 added the snapshot's flagship-destroyed flag. Version 3 added the snapshot's alert causes. Version 4 added what a client needs to draw the view: each object's animation frame and zoom, each ship's swizzle, engine flags, and cloak, effect objects, and the `MODEL`, `OUTFIT`, `SWIZZLE`, and `SHIP_LOOK` descriptors. Version 5 added what a HUD shows of the target: its shields and hull in the snapshot, and each ship's name, type, and government in `SHIP_LOOK`. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
 
 ## Connection
 
@@ -134,6 +134,9 @@ Sent before the first `SNAPSHOT` that lists a ship, and again whenever its look 
 | flares | (outfit u32, count u16)[flare count] | An `OUTFIT` id and how many are installed. |
 | hardpoint count | u8 | The ship's hardpoints (at most 255). |
 | hardpoints | hardpoint[hardpoint count] | x, y (f32, pixels at 1x from the sprite's center), turret (u8, 1 for a turret), outfit (u32, an `OUTFIT` id or 0 when empty), angle (f32, the idle angle in degrees relative to the ship; a turret's live aim isn't sent). |
+| name | str | The ship's given name. |
+| type | str | Its model's display name. |
+| government | str | Its government's display name, or "No Government". |
 
 ### `SNAPSHOT` (0x21)
 
@@ -153,6 +156,8 @@ Sent on every tick whose number is a multiple of `interval` (from `AUTH`), after
 | energy | f32 | Flagship energy, 0 to 1. |
 | heat | f32 | Flagship heat, 0 to 1 (can exceed 1 when overheated). |
 | fuel | f32 | Flagship fuel, 0 to 1. |
+| target shields | f32 | The target's shields, 0 to 1, while it's in this system and targetable; otherwise 0. |
+| target hull | f32 | The target's hull, likewise. |
 | count | u16 | Objects that follow. |
 | objects | object[count] | See below. |
 

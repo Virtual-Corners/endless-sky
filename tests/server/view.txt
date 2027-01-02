@@ -8,6 +8,10 @@ script
 	at 160 spawn Republic "Large Republic" 3
 	at 160 spawn Pirate "Large Northern Pirates" 4
 	at 170 command "Forward thrust" 60
+	# The pilot is at peace with pirates (Pirate 1), so nothing is "hostile":
+	# cycle targets instead, for the HUD's target data.
+	at 240 command "Select next ship" 1
+	at 520 command "Select next ship" 1
 	at 500 expect flying
 	at 510 spawn Pirate "Large Northern Pirates" 3
 	at 870 expect flying
