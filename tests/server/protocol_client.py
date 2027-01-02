@@ -538,7 +538,7 @@ def scenario_jump(fleet, shifted=False):
 		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
 
 
-def scenario_alerts(script_name, bits, checks):
+def scenario_alerts(script_name, bits, checks, save="Alert Pilot.txt"):
 	"""Snapshots report alert causes: a hostile ship targeting the flagship
 	(bit 0), damage to it (bit 1), and a finished scan of it (bit 2)."""
 	name = "alerts"
@@ -548,16 +548,19 @@ def scenario_alerts(script_name, bits, checks):
 		# arrives, whether a surveillance ship scans) the same on every run.
 		# Seed 3 brings the pirates in range within the script's window; of
 		# seeds 1 to 7 only 3 did. If the data or AI changes, pick another.
-		pilot = Pilot(name, save="Alert Pilot.txt",
+		pilot = Pilot(name, save=save,
 			extra=("--rngseed", "3", "--tq-threads", "1", "--server-script", script))
 	except (RuntimeError, OSError, EOFError) as error:
 		result(False, f"{name}: {error}")
 		return
-	seen = {"landed": 0, "flying": 0}
+	seen = {"landed": 0, "flying": 0, "last": 0, "shields": 1.0}
 	try:
 		def note(s):
 			key = "landed" if s.landed else "flying"
 			seen[key] |= s.alerts
+			seen["last"] = s.tick
+			if not s.landed and s.tick >= 300:
+				seen["shields"] = min(seen["shields"], s.stats[0])
 			return False
 		pilot.hold(20, 0, send=False, until=lambda s: note(s) or s.tick >= 150)
 		result(seen["landed"] == 0, f"{name}: no alerts while landed (bits {seen['landed']})")
@@ -569,7 +572,13 @@ def scenario_alerts(script_name, bits, checks):
 			result(seen["flying"] & bit, f"{name}: {text} (bits {seen['flying']})")
 		if not checks:
 			# Sol's own patrols may scan the ship (bit 2); nothing may target or hit it.
-			result(seen["flying"] & 3 == 0, f"{name}: no attack alerts in quiet flight, firing and thrust included (bits {seen['flying']})")
+			# The gun costs shields to fire, so this is the case a shield drop
+			# would get wrong; it only counts if the script ran to its end.
+			status = pilot.server.wait()
+			ran = status == 0 and seen["last"] >= 880 and seen["shields"] < 0.999
+			result(ran and seen["flying"] & 3 == 0,
+				f"{name}: no attack alerts in quiet flight, firing and thrust included (bits {seen['flying']}, "
+				f"exit {status}, last tick {seen['last']}, lowest shields {seen['shields']:.3f})")
 	except (OSError, EOFError, TypeError, IndexError) as error:
 		result(False, f"{name} stopped: {error!r}\n" + pilot.server.output()[-2000:])
 	finally:
@@ -664,7 +673,7 @@ scenario_destroyed_flagship()
 scenario_alerts("alerts-attack.txt", 3,
 	[(1, "a hostile ship targets the flagship"), (2, "the flagship is damaged")])
 scenario_alerts("alerts-scan.txt", 4, [(4, "another ship scans the flagship")])
-scenario_alerts("alerts-quiet.txt", 8, [])
+scenario_alerts("alerts-quiet.txt", 8, [], save="Quiet Pilot.txt")
 scenario_timeout()
 scenario_no_token()
 sys.exit(1 if FAILED else 0)

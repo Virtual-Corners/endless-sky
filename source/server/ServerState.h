@@ -86,4 +86,6 @@ private:
 	uint8_t alerts = 0;
 	const Ship *lastFlagship = nullptr;
 	int lastDamageTimer = 0;
+	// Engine::step when last observed: it doesn't advance while the engine waits.
+	int lastStep = 0;
 };

@@ -106,9 +106,15 @@ void ServerState::Observe(const PlayerInfo &player, const Engine &engine)
 	// Ship::DoTakeDamage resets the damage overlay timer on every hit, and
 	// only there; the ship's own shield costs (firing, thrusting, cloaking)
 	// never do, so those aren't mistaken for an attack. The timer counts down
-	// each step, so a hit shows as a timer that didn't go down.
+	// each step, so a hit shows as a timer that didn't go down. The engine
+	// doesn't step while a conversation or dialog covers the main panel, and
+	// a ship jumping or landing skips the count down, so only a tick that
+	// stepped with the ship in normal flight counts.
 	const int timer = flagship->DamageOverlayTimer();
-	if(flagship == lastFlagship && timer > 0 && timer >= lastDamageTimer)
+	const bool stepped = engine.step != lastStep;
+	lastStep = engine.step;
+	const bool counting = stepped && !flagship->IsHyperspacing() && !flagship->IsLanding();
+	if(counting && flagship == lastFlagship && timer > 0 && timer >= lastDamageTimer)
 		alerts |= ALERT_DAMAGED;
 	lastFlagship = flagship;
 	lastDamageTimer = timer;

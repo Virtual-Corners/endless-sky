@@ -270,6 +270,11 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 		Command::Init();
 		Preferences::Init();
 		Preferences::Load();
+		// The crew's aim point belongs to one station at a time, and only its
+		// hold keys use it (CrewSession). With these on, a pointer would steer
+		// the ship or aim the turrets without them.
+		Preferences::Set(Preferences::MOUSE_CONTROL_FLAGSHIP, false);
+		Preferences::Set(Preferences::MOUSE_CONTROL_TURRETS, false);
 		PluginManager::LoadSettings();
 
 		// Listen before the long load, so a port conflict fails at once. A
