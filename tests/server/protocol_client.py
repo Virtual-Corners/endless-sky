@@ -742,9 +742,16 @@ def scenario_planet():
 		launched = pilot.answer(11)
 		late = [t for t in pilot.trades if t[0] == 12] if pilot.hold(5, 0,
 			until=lambda s: any(t[0] == 12 for t in pilot.trades)) else []
-		result(launched is not None and launched[1] == LAUNCHED and late and late[0][1] == 1
-			and "isn't landed" in late[0][3],
-			f"{name}: a TRADE just after a DEPART finds the ship gone ({launched}, {late})")
+		# With no fixed seed, Endless Sky's own spaceport missions can offer a
+		# conversation on this landing; then the take-off is blocked and the
+		# trade is refused for the same cover. Either way the trade sees what
+		# the DEPART left.
+		gone = launched is not None and launched[1] == LAUNCHED and late and late[0][1] == 1 \
+			and "isn't landed" in late[0][3]
+		covered = launched is not None and launched[1] == BLOCKED and "dialog" in launched[2] \
+			and late and late[0][1] == 1 and "can't answer it yet" in late[0][3]
+		result(gone or covered,
+			f"{name}: a TRADE just after a DEPART sees what the DEPART left ({launched}, {late})")
 	finally:
 		status, output = pilot.close()
 		result(status == 0, f"{name}: server mode exits 0 on disconnect (exit {status})")
