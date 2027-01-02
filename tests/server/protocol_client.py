@@ -32,7 +32,7 @@ import tempfile
 import time
 
 EXECUTABLE, RESOURCES, MANIFEST, CONFIG_TEMPLATE, FLIGHT = sys.argv[1:6]
-VERSION = 4
+VERSION = 5
 MAGIC = 0x56535345
 HELLO, AUTH, READY, PING, PONG, SPRITE, SNAPSHOT, SYSTEM, ERROR = 1, 2, 3, 0x10, 0x11, 0x20, 0x21, 0x22, 0x7F
 COMMAND = 0x30
@@ -240,6 +240,9 @@ def scenario_stream():
 					planet = reader.string()
 					flagship, target, target_stellar = reader.take("III")
 					stats = reader.take("fffff")
+					target_stats = reader.take("ff")
+					if not all(0.0 <= v <= 1.0 for v in target_stats):
+						bad_fractions += 1
 					count = reader.take("H")
 					objects = [read_object(reader) for _ in range(count)]
 					if reader.offset != len(body):
@@ -323,6 +326,7 @@ class Snapshot:
 		self.planet = reader.string()
 		self.flagship, self.target, self.target_stellar = reader.take("III")
 		self.stats = reader.take("fffff")
+		self.target_shields, self.target_hull = reader.take("ff")
 		self.objects = [read_object(reader) for _ in range(reader.take("H"))]
 		self.landed = bool(self.flags & 1)
 
@@ -639,6 +643,7 @@ def scenario_view():
 		"--rngseed", "3", "--tq-threads", "1"])
 	sprites, models, outfits, swizzles, looks = {}, {}, {}, {}, {}
 	late, sizes, thrusting, kinds, swizzled, effects, animated = [], [], 0, set(), set(), 0, 0
+	named, targeted, bad_target = 0, 0, 0
 	# ES_VIEW_RECORD names a file to keep the raw frames in, for measuring the
 	# game server's relay against a real fight. Not set in CI.
 	record = open(os.environ["ES_VIEW_RECORD"], "wb") if os.environ.get("ES_VIEW_RECORD") else None
@@ -674,14 +679,22 @@ def scenario_view():
 				ship, model = reader.take("II")
 				flares = [reader.take("IH") for _ in range(reader.take("B"))]
 				hardpoints = [reader.take("ffBIf") for _ in range(reader.take("B"))]
+				given, model_name, government = reader.string(), reader.string(), reader.string()
 				if reader.offset != len(body):
 					raise ValueError("SHIP_LOOK length mismatch")
+				if model_name and government:
+					named += 1
 				late += [f"ship {ship} model {model}"] if model not in models else []
 				late += [f"ship {ship} outfit {o}" for o, _ in flares if o not in outfits]
 				late += [f"ship {ship} hardpoint outfit {h[3]}" for h in hardpoints if h[3] and h[3] not in outfits]
 				looks[ship] = (model, flares, hardpoints)
 			elif kind == SNAPSHOT:
 				snapshot = Snapshot(body)
+				values = (snapshot.target_shields, snapshot.target_hull)
+				if not all(0.0 <= v <= 1.0 for v in values) or (not snapshot.target and any(values)):
+					bad_target += 1
+				if snapshot.target and snapshot.target_hull > 0:
+					targeted += 1
 				if snapshot.tick % 3 == 0:
 					sizes.append(len(body) + 5)
 				for o in snapshot.objects:
@@ -719,6 +732,10 @@ def scenario_view():
 	result(thrusting > 0, f"view: the flagship's thrust flag was set in {thrusting} snapshots")
 	result(effects > 0 and 5 in kinds, f"view: {effects} effect and some projectile entries in the fight")
 	result(animated > effects // 10, f"view: effects animate ({animated} of {effects} past frame 0)")
+	result(named > 0 and named >= len(looks),
+		f"view: every ship look names its type and government ({named} looks)")
+	result(bad_target == 0 and targeted > 0, f"view: target shields and hull stay 0 to 1, and 0 with no target "
+		f"({bad_target} bad, {targeted} snapshots with a live target)")
 	result(status == 0, f"view: server mode exits 0 when the script ends (exit {status})")
 	if sizes:
 		ordered = sorted(sizes)

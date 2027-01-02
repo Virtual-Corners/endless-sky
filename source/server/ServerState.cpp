@@ -193,6 +193,10 @@ void ServerState::SendLook(uint32_t id, const Ship &ship, vector<string> &frames
 		look.F32(point.GetPoint().X()).F32(point.GetPoint().Y()).U8(point.IsTurret() ? 1 : 0)
 			.U32(OutfitId(point.GetOutfit(), frames)).F32(point.GetIdleAngle().Degrees());
 	}
+	// What a HUD shows for a ship it targets.
+	const Government *government = ship.GetGovernment();
+	look.Str(ship.GivenName()).Str(ship.DisplayModelName())
+		.Str(government ? government->DisplayName() : string("No Government"));
 	string &sent = lookPayloads[id];
 	if(sent == look.Payload())
 		return;
@@ -292,6 +296,10 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 	uint16_t count = 0;
 	uint32_t flagshipId = 0;
 	uint32_t targetId = 0;
+	// The target's shields and hull, for the HUD, while it's in this system and
+	// targetable (as Endless Sky's own HUD shows them).
+	float targetShields = 0.f;
+	float targetHull = 0.f;
 	uint32_t targetStellarId = 0;
 	if(inFlight)
 	{
@@ -320,6 +328,11 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 		const shared_ptr<Ship> target = flagship->GetTargetShip();
 		it = shipIds.find(target.get());
 		targetId = it == shipIds.end() ? 0 : it->second;
+		if(targetId && target->GetSystem() == flagship->GetSystem() && target->IsTargetable())
+		{
+			targetShields = static_cast<float>(max(0., min(1., target->ShieldFraction())));
+			targetHull = static_cast<float>(max(0., min(1., target->HullFraction())));
+		}
 
 		if(system)
 		{
@@ -412,6 +425,7 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 			.F32(fraction(flagship->FuelFraction()));
 	else
 		snapshot.F32(0.f).F32(0.f).F32(0.f).F32(0.f).F32(0.f);
+	snapshot.F32(targetShields).F32(targetHull);
 	snapshot.U16(count).Raw(objects);
 	frames.push_back(snapshot.Finish());
 }
