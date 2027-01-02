@@ -99,11 +99,12 @@ bool ServerState::AddObject(string &objects, uint16_t &count, uint32_t id, Kind 
 
 uint32_t ServerState::ModelId(const Ship &ship, vector<string> &frames)
 {
-	auto it = modelIds.find(ship.TrueModelName());
+	const string key = ship.TrueModelName() + '\n' + ship.VariantName();
+	auto it = modelIds.find(key);
 	if(it != modelIds.end())
 		return it->second;
 	const uint32_t id = static_cast<uint32_t>(modelIds.size() + 1);
-	modelIds[ship.TrueModelName()] = id;
+	modelIds[key] = id;
 	Protocol::Writer model(Protocol::Type::MODEL);
 	model.U32(id).Str(ship.TrueModelName());
 	auto engines = [&model](const vector<Ship::EnginePoint> &points) {
@@ -170,8 +171,6 @@ uint16_t ServerState::SwizzleId(const Swizzle *swizzle, vector<string> &frames)
 
 void ServerState::SendLook(uint32_t id, const Ship &ship, vector<string> &frames)
 {
-	if(!looksSent.insert(id).second)
-		return;
 	const uint32_t model = ModelId(ship, frames);
 	Protocol::Writer look(Protocol::Type::SHIP_LOOK);
 	look.U32(id).U32(model);
@@ -194,6 +193,10 @@ void ServerState::SendLook(uint32_t id, const Ship &ship, vector<string> &frames
 		look.F32(point.GetPoint().X()).F32(point.GetPoint().Y()).U8(point.IsTurret() ? 1 : 0)
 			.U32(OutfitId(point.GetOutfit(), frames)).F32(point.GetIdleAngle().Degrees());
 	}
+	string &sent = lookPayloads[id];
+	if(sent == look.Payload())
+		return;
+	sent = look.Payload();
 	frames.push_back(look.Finish());
 }
 
@@ -269,7 +272,7 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 		sharedIds.clear();
 		projectileIds.clear();
 		visualIds.clear();
-		looksSent.clear();
+		lookPayloads.clear();
 		stellarIds.clear();
 		asteroidIds.clear();
 		frames.push_back(Protocol::Writer(Protocol::Type::SYSTEM)
@@ -384,7 +387,13 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 
 		// Forget objects that are gone, so the map doesn't grow without bound.
 		for(auto it = sharedIds.begin(); it != sharedIds.end(); )
-			it = it->second.first.expired() ? sharedIds.erase(it) : next(it);
+			if(it->second.first.expired())
+			{
+				lookPayloads.erase(it->second.second);
+				it = sharedIds.erase(it);
+			}
+			else
+				++it;
 	}
 
 	Protocol::Writer snapshot(Protocol::Type::SNAPSHOT);

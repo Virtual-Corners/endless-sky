@@ -85,7 +85,7 @@ Sent after `READY` and whenever the pilot enters a new system, before the first 
 
 ### `MODEL` (0x23)
 
-Sent once per ship model, before the first `SHIP_LOOK` that uses it. Engine points are where a ship's flares draw.
+Sent once per ship model and variant (a variant can move its engines), before the first `SHIP_LOOK` that uses it. Engine points are where a ship's flares draw.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -124,7 +124,7 @@ Sent once per swizzle, before the first `SNAPSHOT` that uses it. A swizzle recol
 
 ### `SHIP_LOOK` (0x26)
 
-Sent once per ship per system, before the first `SNAPSHOT` that lists it.
+Sent before the first `SNAPSHOT` that lists a ship, and again whenever its look changes (new outfits after a landing). A ship's look is forgotten with its id.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -166,7 +166,7 @@ Each object:
 | x, y | f32 | Position, in world units. |
 | vx, vy | f32 | Velocity, in world units per tick. |
 | angle | f32 | Facing, in degrees (0 is up, clockwise). |
-| frame | f32 | The sprite's animation frame now; a fraction blends two frames. |
+| frame | f32 | The sprite's animation frame now; a fraction blends two frames. Server mode animates from the sprite manifest's frame counts. |
 | zoom | f32 | The drawn scale: 1 normally, smaller while landing or taking off. |
 
 A ship (kind 1) then adds:

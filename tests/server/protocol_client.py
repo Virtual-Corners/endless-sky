@@ -555,10 +555,13 @@ def scenario_alerts(script_name, bits, checks, save="Alert Pilot.txt"):
 	try:
 		# A fixed seed on one thread makes the AI's choices (where a fleet
 		# arrives, whether a surveillance ship scans) the same on every run.
-		# Seed 3 brings the pirates in range within the script's window; of
-		# seeds 1 to 7 only 3 did. If the data or AI changes, pick another.
+		# Seed 1 brings the pirates in range within the script's window; of
+		# seeds 1 to 8, 1, 2, and 4 pass all three scripts. Anything that draws
+		# random numbers changes which seeds work (animated sprites' random
+		# start frames moved it off seed 3): if the data or AI changes, probe
+		# seeds with only these scenarios and pick another.
 		pilot = Pilot(name, save=save,
-			extra=("--rngseed", "3", "--tq-threads", "1", "--server-script", script))
+			extra=("--rngseed", "1", "--tq-threads", "1", "--server-script", script))
 	except (RuntimeError, OSError, EOFError) as error:
 		result(False, f"{name}: {error}")
 		return
@@ -635,7 +638,7 @@ def scenario_view():
 	server = Server(token, ["--server-script", os.path.join(os.path.dirname(FLIGHT), "view.txt"),
 		"--rngseed", "3", "--tq-threads", "1"])
 	sprites, models, outfits, swizzles, looks = {}, {}, {}, {}, {}
-	late, sizes, thrusting, kinds, swizzled, effects = [], [], 0, set(), set(), 0
+	late, sizes, thrusting, kinds, swizzled, effects, animated = [], [], 0, set(), set(), 0, 0
 	# ES_VIEW_RECORD names a file to keep the raw frames in, for measuring the
 	# game server's relay against a real fight. Not set in CI.
 	record = open(os.environ["ES_VIEW_RECORD"], "wb") if os.environ.get("ES_VIEW_RECORD") else None
@@ -694,6 +697,8 @@ def scenario_view():
 							thrusting += 1
 					elif o[1] == EFFECT:
 						effects += 1
+						if o[8] > 0:
+							animated += 1
 	except EOFError:
 		pass
 	except (OSError, ValueError, struct.error) as error:
@@ -713,6 +718,7 @@ def scenario_view():
 		f"view: {len(swizzled)} ships drawn with one of {len(swizzles)} swizzles")
 	result(thrusting > 0, f"view: the flagship's thrust flag was set in {thrusting} snapshots")
 	result(effects > 0 and 5 in kinds, f"view: {effects} effect and some projectile entries in the fight")
+	result(animated > effects // 10, f"view: effects animate ({animated} of {effects} past frame 0)")
 	result(status == 0, f"view: server mode exits 0 when the script ends (exit {status})")
 	if sizes:
 		ordered = sorted(sizes)

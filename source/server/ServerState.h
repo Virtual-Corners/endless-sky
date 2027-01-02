@@ -18,7 +18,6 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -80,7 +79,8 @@ private:
 	uint32_t ModelId(const Ship &ship, std::vector<std::string> &frames);
 	uint32_t OutfitId(const Outfit *outfit, std::vector<std::string> &frames);
 	uint16_t SwizzleId(const Swizzle *swizzle, std::vector<std::string> &frames);
-	// A ship's model, engine outfits, and hardpoints, once per ship per system.
+	// A ship's model, engine outfits, and hardpoints: before its first
+	// snapshot, and again whenever they change.
 	void SendLook(uint32_t id, const Ship &ship, std::vector<std::string> &frames);
 	// The per-ship fields a snapshot adds after the common ones.
 	std::string ShipExtra(const Ship &ship, std::vector<std::string> &frames);
@@ -95,11 +95,14 @@ private:
 	std::vector<uint32_t> stellarIds;
 	std::vector<uint32_t> asteroidIds;
 	std::map<const Sprite *, uint32_t> spriteIds;
+	// Keyed by model and variant name: a variant can move its engines.
 	std::map<std::string, uint32_t> modelIds;
 	std::map<const Outfit *, uint32_t> outfitIds;
 	std::map<const Swizzle *, uint16_t> swizzleIds;
 	std::map<uint32_t, uint32_t> visualIds;
-	std::set<uint32_t> looksSent;
+	// The last SHIP_LOOK payload sent for each live ship, so a look is sent
+	// again when it changes (new outfits after a landing).
+	std::map<uint32_t, std::string> lookPayloads;
 	// Engine::step at the snapshot being written, for animation frames.
 	int writeStep = 0;
 
