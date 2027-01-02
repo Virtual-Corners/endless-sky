@@ -16,6 +16,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "Files.h"
 
 #include "Logger.h"
+#include "server/ServerMode.h"
+#include "server/ServerSave.h"
 #include "ZipFile.h"
 
 #include "SDL.h"
@@ -503,6 +505,17 @@ string Files::Read(const shared_ptr<iostream> &file)
 
 void Files::Write(const filesystem::path &path, const string &data)
 {
+	// server-mode hook: server/ServerMode.h and server/ServerSave.h, included
+	// above. A crew's files are written to a new file and swapped in, so a
+	// crash mid-save leaves the last good save, and a failed write (a full
+	// disk) is logged instead of leaving a cut-off file.
+	if(ServerMode::IsRunning())
+	{
+		string error;
+		if(!ServerSave::WriteAtomic(path, data, error))
+			Logger::Log("server: can't save " + path.string() + ": " + error, Logger::Level::ERROR);
+		return;
+	}
 	Write(Open(path, true), data);
 }
 

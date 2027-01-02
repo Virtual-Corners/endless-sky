@@ -536,6 +536,8 @@ target_sources(EndlessSkyLib PRIVATE
 	server/ServerLink.h
 	server/ServerScript.cpp
 	server/ServerScript.h
+	server/ServerSave.cpp
+	server/ServerSave.h
 	server/ServerState.cpp
 	server/ServerState.h
 	server/TickClock.cpp

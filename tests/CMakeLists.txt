@@ -33,6 +33,8 @@ target_sources(EndlessSkyTests PRIVATE
 	# server-mode hook: server-mode unit tests.
 	unit/src/server/test_serverInput.cpp
 	# server-mode hook: server-mode unit tests.
+	unit/src/server/test_serverSave.cpp
+	# server-mode hook: server-mode unit tests.
 	unit/src/server/test_tickClock.cpp
 	unit/src/test_account.cpp
 	unit/src/test_angle.cpp
