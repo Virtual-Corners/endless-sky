@@ -19,7 +19,11 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../GameData.h"
 #include "../Gamerules.h"
 #include "../PilotProfile.h"
+#include "../Phrase.h"
+#include "../Planet.h"
 #include "../PlayerInfo.h"
+#include "../Preferences.h"
+#include "../Ship.h"
 #include "../StartConditions.h"
 
 #include <cerrno>
@@ -28,12 +32,61 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include <system_error>
 
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #include <io.h>
 #else
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 
 using namespace std;
+
+namespace {
+	// Replace `to` with `from` in one step. Windows: MoveFileExW replaces an
+	// existing file and, with write-through, returns once the move is on disk.
+	// Elsewhere rename(2) replaces it; syncing the directory makes the new
+	// entry survive a power loss.
+	bool Replace(const filesystem::path &from, const filesystem::path &to, string &error)
+	{
+#ifdef _WIN32
+		if(!MoveFileExW(from.wstring().c_str(), to.wstring().c_str(),
+				MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+		{
+			error = "error " + to_string(GetLastError()) + " replacing the file";
+			return false;
+		}
+#else
+		if(rename(from.string().c_str(), to.string().c_str()) != 0)
+		{
+			error = strerror(errno);
+			return false;
+		}
+		int directory = open(to.parent_path().string().c_str(), O_RDONLY);
+		if(directory >= 0)
+		{
+			fsync(directory);
+			close(directory);
+		}
+#endif
+		return true;
+	}
+
+
+
+	// The pilot saves in the saves folder that aren't backups.
+	vector<filesystem::path> PilotSaves()
+	{
+		vector<filesystem::path> out;
+		for(const filesystem::path &path : Files::List(Files::Saves()))
+		{
+			const string name = path.filename().string();
+			if(name.ends_with(".txt") && name.find("~~") == string::npos)
+				out.push_back(path);
+		}
+		return out;
+	}
+}
 
 
 
@@ -61,15 +114,7 @@ bool ServerSave::WriteAtomic(const filesystem::path &path, const string &data, s
 		error = strerror(errno);
 	}
 	if(ok)
-	{
-		error_code code;
-		filesystem::rename(temporary, path, code);
-		if(code)
-		{
-			ok = false;
-			error = code.message();
-		}
-	}
+		ok = Replace(temporary, path, error);
 	if(!ok)
 	{
 		error_code ignored;
@@ -82,18 +127,62 @@ bool ServerSave::WriteAtomic(const filesystem::path &path, const string &data, s
 
 string ServerSave::RecoverRecent()
 {
-	string recent = Files::Read(Files::Config() / "recent.txt");
+	const filesystem::path recentFile = Files::Config() / "recent.txt";
+	string recent = Files::Read(recentFile);
 	while(!recent.empty() && recent.back() <= ' ')
 		recent.pop_back();
-	if(recent.empty() || !recent.ends_with(".txt") || Files::Exists(recent))
-		return "";
-	const string backup = recent.substr(0, recent.length() - 4) + "~~previous-1.txt";
-	if(!Files::Exists(backup))
-		return "";
 	string error;
-	if(!WriteAtomic(recent, Files::Read(backup), error))
-		return "the save was missing and its backup couldn't be restored: " + error;
-	return "the save was missing; restored its newest backup.";
+	string done;
+
+	// recent.txt holds an absolute path. A career restored from a backup or
+	// moved to another volume keeps its saves but not that path, so look for
+	// the save by its name in this config's saves folder.
+	filesystem::path save;
+	if(recent.ends_with(".txt"))
+		save = Files::Saves() / filesystem::path(recent).filename();
+	else
+	{
+		// No recent.txt: a career has one pilot, so use its save if there's one.
+		const vector<filesystem::path> saves = PilotSaves();
+		if(saves.size() != 1)
+			return "";
+		save = saves.front();
+	}
+	const string stem = save.string().substr(0, save.string().length() - 4);
+
+	if(!Files::Exists(save))
+	{
+		// A crash after Endless Sky moved the save to its backups and before the
+		// new one was written, or failed saves (a full disk) that shifted the
+		// backups along. The lowest-numbered backup left is the newest.
+		const int count = max(Preferences::GetPreviousSaveCount(), 1);
+		filesystem::path backup;
+		for(int i = 1; i <= count && backup.empty(); ++i)
+			if(Files::Exists(stem + "~~previous-" + to_string(i) + ".txt"))
+				backup = stem + "~~previous-" + to_string(i) + ".txt";
+		if(backup.empty())
+			return "";
+		if(!WriteAtomic(save, Files::Read(backup), error))
+			return "the save was missing and its backup couldn't be restored: " + error;
+		done = "the save was missing; restored its newest backup, " + backup.filename().string() + ".";
+	}
+	if(recent != save.string())
+	{
+		if(!WriteAtomic(recentFile, save.string() + '\n', error))
+			return done + " recent.txt couldn't be updated: " + error;
+		done += (done.empty() ? "" : " ") + string("recent.txt now names this config's save.");
+	}
+	return done;
+}
+
+
+
+bool ServerSave::HasSaves()
+{
+	for(const filesystem::path &path : Files::List(Files::Saves()))
+		if(path.filename().string().ends_with(".txt"))
+			return true;
+	return false;
 }
 
 
@@ -125,6 +214,24 @@ string ServerSave::NewPilot(PlayerInfo &player, const string &start, const strin
 	pilot->New(gamerules);
 	player.New(*chosen, pilot);
 	player.SetName(first, last);
+
+	// The default start has no ship: a new player buys one at the start
+	// planet's shipyard. Until the crew has a shipyard screen (qmsh, 2C), the
+	// new pilot buys the cheapest one there with its own credits, as a player
+	// would, so its debts and money are the start's.
+	if(player.Ships().empty())
+	{
+		const Planet *planet = player.GetPlanet();
+		const Ship *cheapest = nullptr;
+		if(planet)
+			for(const Ship *model : planet->ShipyardStock())
+				if(!cheapest || model->Cost() < cheapest->Cost())
+					cheapest = model;
+		if(!cheapest)
+			return "the start planet has no shipyard to buy a first ship from.";
+		if(!player.BuyShip(cheapest, GameData::Phrases().Get("civilian")->Get()))
+			return "the new pilot can't afford the start planet's cheapest ship.";
+	}
 	player.Save();
 	if(!Files::Exists(Files::Saves() / (first + " " + last + ".txt")))
 		return "the new pilot couldn't be saved.";

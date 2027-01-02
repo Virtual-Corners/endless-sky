@@ -398,6 +398,12 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 				Log("no saved pilot found in the config directory.", Logger::Level::ERROR);
 				return 1;
 			}
+			if(ServerSave::HasSaves())
+			{
+				Log("the saves folder has saves, but none could be loaded; not starting a new pilot over them.",
+					Logger::Level::ERROR);
+				return 1;
+			}
 			const string error = ServerSave::NewPilot(player, "default", options.newFirst, options.newLast);
 			if(!error.empty())
 			{

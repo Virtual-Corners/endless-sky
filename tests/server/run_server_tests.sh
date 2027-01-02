@@ -219,7 +219,7 @@ CONFIG=$(mktemp -d)
 OUTPUT=$(run_server --server-ticks 60 --server-new-pilot ST1a2b3c4d e5f60718 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
 SAVE="${CONFIG}/saves/ST1a2b3c4d e5f60718.txt"
 [ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "started a new pilot from the default start" \
-  && [ -s "${SAVE}" ] && grep -q "ST1a2b3c4d e5f60718.txt" "${CONFIG}/recent.txt" \
+  && [ -s "${SAVE}" ] && grep -q "^ship \"" "${SAVE}" && grep -q "ST1a2b3c4d e5f60718.txt" "${CONFIG}/recent.txt" \
   && pass "--server-new-pilot starts and saves a pilot from the default start" \
   || fail "the new pilot wasn't started and saved (${STATUS}): $(echo "${OUTPUT}" | tail -n 5)"
 OUTPUT=$(run_server --server-ticks 60 --server-new-pilot ST1a2b3c4d e5f60718 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
@@ -249,6 +249,39 @@ OUTPUT=$(run_server --server-ticks 60 --server-new-pilot "../x" y --config "${CO
   && [ ! -e "${CONFIG}/saves" -o -z "$(ls "${CONFIG}/saves" 2>/dev/null)" ] \
   && pass "an unsafe new pilot name is refused" \
   || fail "expected a refused name, got ${STATUS}: ${OUTPUT}"
+rm -rf "${CONFIG}"
+
+# Test 17: failed saves (a full disk) shift the backups along without writing
+# a new previous-1, so the newest backup left is previous-2: it's restored.
+CONFIG=$(new_config)
+mv "${CONFIG}/saves/Server Pilot.txt" "${CONFIG}/saves/Server Pilot~~previous-2.txt"
+OUTPUT=$(run_server --server-ticks 60 --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "restored its newest backup, Server Pilot~~previous-2.txt" \
+  && pass "the newest backup left is restored, whatever its number" \
+  || fail "previous-2 wasn't restored (${STATUS}): $(echo "${OUTPUT}" | tail -n 5)"
+rm -rf "${CONFIG}"
+
+# Test 18: a career restored to another path keeps its saves but recent.txt
+# names the old path. The save is found in this config and recent.txt fixed.
+CONFIG=$(new_config)
+echo "/nowhere/old-volume/saves/Server Pilot.txt" > "${CONFIG}/recent.txt"
+OUTPUT=$(run_server --server-ticks 60 --server-new-pilot Fresh Pilot --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -eq 0 ] && echo "${OUTPUT}" | grep -q "recent.txt now names this config's save" \
+  && ! echo "${OUTPUT}" | grep -q "started a new pilot" \
+  && grep -qx "${CONFIG}/saves/Server Pilot.txt" "${CONFIG}/recent.txt" \
+  && [ ! -e "${CONFIG}/saves/Fresh Pilot.txt" ] \
+  && pass "a moved career loads its own save, not a new pilot" \
+  || fail "the moved career didn't load (${STATUS}): $(echo "${OUTPUT}" | tail -n 5)"
+rm -rf "${CONFIG}"
+
+# Test 19: saves that can't be loaded are never buried under a new pilot.
+CONFIG=$(new_config)
+mv "${CONFIG}/saves/Server Pilot.txt" "${CONFIG}/saves/Server Pilot~~previous-spaceport.txt"
+OUTPUT=$(run_server --server-ticks 60 --server-new-pilot Server Pilot --config "${CONFIG}" 2>&1) && STATUS=0 || STATUS=$?
+[ "${STATUS}" -ne 0 ] && echo "${OUTPUT}" | grep -q "not starting a new pilot over them" \
+  && [ ! -e "${CONFIG}/saves/Server Pilot.txt" ] \
+  && pass "a career that fails to load isn't replaced by a new pilot" \
+  || fail "expected a refusal, got ${STATUS}: $(echo "${OUTPUT}" | tail -n 5)"
 rm -rf "${CONFIG}"
 
 rm -rf "${MANIFEST_DIR}"
