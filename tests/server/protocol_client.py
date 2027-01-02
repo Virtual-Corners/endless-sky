@@ -1031,9 +1031,9 @@ def scenario_alerts(script_name, bits, checks, save="Alert Pilot.txt"):
 		# seeds 1 to 8, 1, 2, and 4 pass all three scripts. Anything that draws
 		# random numbers changes which seeds work (animated sprites' random
 		# start frames moved it off seed 3; the spaceport news's phrases and
-		# portrait draw on landing, its item from its own generator): if the
-		# data or AI changes, probe seeds with only these scenarios and pick
-		# another.
+		# portrait draw on landing, for an item seeded by the day and planet):
+		# if the data or AI changes, probe seeds with only these scenarios and
+		# pick another.
 		pilot = Pilot(name, save=save,
 			extra=("--rngseed", "1", "--tq-threads", "1", "--server-script", script))
 	except (RuntimeError, OSError, EOFError) as error:

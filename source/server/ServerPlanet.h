@@ -17,10 +17,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "Protocol.h"
 
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <random>
 #include <string>
 
 class Planet;
@@ -65,8 +63,6 @@ private:
 	bool ready = false;
 	bool offersDone = true;
 	bool blockedDone = true;
-	std::minstd_rand newsRandom{static_cast<std::minstd_rand::result_type>(
-		std::chrono::steady_clock::now().time_since_epoch().count())};
 	std::string newsSpeaker;
 	std::string newsMessage;
 	std::string newsPortrait;

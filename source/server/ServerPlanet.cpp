@@ -30,6 +30,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../UI.h"
 
 #include <algorithm>
+#include <functional>
+#include <random>
 #include <vector>
 
 using namespace std;
@@ -246,10 +248,13 @@ void ServerPlanet::PickNews(const PlayerInfo &player, const Planet &planet)
 			matches.push_back(&it.second);
 	if(matches.empty())
 		return;
-	// The item from its own generator, as one less draw from Endless Sky's;
-	// its phrases and portrait still draw from Endless Sky's, so landing
-	// still moves seeded runs' later choices.
-	const News *news = matches[uniform_int_distribution<size_t>(0, matches.size() - 1)(newsRandom)];
+	// The item from its own generator, seeded by the day and the planet, so a
+	// seeded run picks the same item every time: its phrases and portrait
+	// draw from Endless Sky's generator, and how many draws depends on the
+	// item, so a clock seed would move seeded runs' later choices.
+	minstd_rand pick(static_cast<minstd_rand::result_type>(
+		hash<string>{}(planet.TrueName()) ^ static_cast<size_t>(player.GetDate().DaysSinceEpoch())));
+	const News *news = matches[uniform_int_distribution<size_t>(0, matches.size() - 1)(pick)];
 	const Sprite *portrait = news->Portrait();
 	newsPortrait = portrait ? portrait->Name() : string();
 	newsSpeaker = news->SpeakerName();
