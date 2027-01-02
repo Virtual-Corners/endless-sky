@@ -450,11 +450,13 @@ string Protocol::Describe(uint8_t type, const string &body)
 		{
 			uint64_t tick = 0;
 			uint8_t flags = 0;
+			uint8_t alerts = 0;
 			string planet;
-			if(reader.U64(tick) && reader.U8(flags) && reader.Str(planet, 65535))
+			if(reader.U64(tick) && reader.U8(flags) && reader.U8(alerts) && reader.Str(planet, 65535))
 			{
 				field("tick", to_string(tick));
 				field("flags", to_string(flags));
+				field("alerts", to_string(alerts));
 				field("planet", planet);
 			}
 			return "SNAPSHOT" + text + " bytes=" + to_string(body.size());

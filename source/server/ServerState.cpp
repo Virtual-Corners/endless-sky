@@ -96,19 +96,22 @@ void ServerState::Observe(const PlayerInfo &player, const Engine &engine)
 	const Ship *flagship = player.Flagship();
 	if(!flagship || player.GetPlanet() || flagship->IsDestroyed())
 	{
+		// Nothing from flight carries over to a landed or lost ship.
 		lastFlagship = nullptr;
+		alerts = 0;
 		return;
 	}
 
-	// Damaged: shields or hull went down since the last tick, from a weapon or
-	// a hazard. Nothing else lowers either.
-	const double shields = flagship->ShieldFraction();
-	const double hull = flagship->HullFraction();
-	if(flagship == lastFlagship && (shields < lastShields || hull < lastHull))
+	// Hit: a weapon or a hazard struck the flagship since the last tick.
+	// Ship::DoTakeDamage resets the damage overlay timer on every hit, and
+	// only there; the ship's own shield costs (firing, thrusting, cloaking)
+	// never do, so those aren't mistaken for an attack. The timer counts down
+	// each step, so a hit shows as a timer that didn't go down.
+	const int timer = flagship->DamageOverlayTimer();
+	if(flagship == lastFlagship && timer > 0 && timer >= lastDamageTimer)
 		alerts |= ALERT_DAMAGED;
 	lastFlagship = flagship;
-	lastShields = shields;
-	lastHull = hull;
+	lastDamageTimer = timer;
 
 	// A ship hostile to the player has the flagship as its target.
 	for(const shared_ptr<Ship> &ship : engine.ships)

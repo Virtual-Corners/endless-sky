@@ -544,7 +544,12 @@ def scenario_alerts(script_name, bits, checks):
 	name = "alerts"
 	script = os.path.join(os.path.dirname(os.path.abspath(__file__)), script_name)
 	try:
-		pilot = Pilot(name, save="Alert Pilot.txt", extra=("--server-script", script))
+		# A fixed seed on one thread makes the AI's choices (where a fleet
+		# arrives, whether a surveillance ship scans) the same on every run.
+		# Seed 3 brings the pirates in range within the script's window; of
+		# seeds 1 to 7 only 3 did. If the data or AI changes, pick another.
+		pilot = Pilot(name, save="Alert Pilot.txt",
+			extra=("--rngseed", "3", "--tq-threads", "1", "--server-script", script))
 	except (RuntimeError, OSError, EOFError) as error:
 		result(False, f"{name}: {error}")
 		return
@@ -562,6 +567,9 @@ def scenario_alerts(script_name, bits, checks):
 			pass  # the script ended first; report what was seen
 		for bit, text in checks:
 			result(seen["flying"] & bit, f"{name}: {text} (bits {seen['flying']})")
+		if not checks:
+			# Sol's own patrols may scan the ship (bit 2); nothing may target or hit it.
+			result(seen["flying"] & 3 == 0, f"{name}: no attack alerts in quiet flight, firing and thrust included (bits {seen['flying']})")
 	except (OSError, EOFError, TypeError, IndexError) as error:
 		result(False, f"{name} stopped: {error!r}\n" + pilot.server.output()[-2000:])
 	finally:
@@ -656,6 +664,7 @@ scenario_destroyed_flagship()
 scenario_alerts("alerts-attack.txt", 3,
 	[(1, "a hostile ship targets the flagship"), (2, "the flagship is damaged")])
 scenario_alerts("alerts-scan.txt", 4, [(4, "another ship scans the flagship")])
+scenario_alerts("alerts-quiet.txt", 8, [])
 scenario_timeout()
 scenario_no_token()
 sys.exit(1 if FAILED else 0)

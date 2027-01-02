@@ -85,6 +85,5 @@ private:
 
 	uint8_t alerts = 0;
 	const Ship *lastFlagship = nullptr;
-	double lastShields = 0.;
-	double lastHull = 0.;
+	int lastDamageTimer = 0;
 };
