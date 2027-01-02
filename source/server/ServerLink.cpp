@@ -346,7 +346,15 @@ ServerLink::Status ServerLink::Handle(uint8_t type, const string &body, uint64_t
 			Protocol::Depart depart;
 			if(!Protocol::ParseDepart(body, depart, error))
 				return Status::PROTOCOL_ERROR;
-			departs.push_back(std::move(depart));
+			planetRequests.emplace_back(std::move(depart));
+			return Status::OK;
+		}
+		case Protocol::Type::TRADE:
+		{
+			Protocol::Trade trade;
+			if(!Protocol::ParseTrade(body, trade, error))
+				return Status::PROTOCOL_ERROR;
+			planetRequests.emplace_back(trade);
 			return Status::OK;
 		}
 		default:
@@ -486,10 +494,10 @@ vector<Protocol::Plot> ServerLink::TakePlots()
 
 
 
-vector<Protocol::Depart> ServerLink::TakeDeparts()
+vector<ServerLink::PlanetRequest> ServerLink::TakePlanetRequests()
 {
-	vector<Protocol::Depart> taken;
-	taken.swap(departs);
+	vector<PlanetRequest> taken;
+	taken.swap(planetRequests);
 	return taken;
 }
 
@@ -508,6 +516,33 @@ void ServerLink::SendDeparture(uint32_t request, Protocol::DepartureStatus statu
 		return;
 	const string frame = Protocol::Writer(Protocol::Type::DEPARTURE).U32(request)
 		.U8(static_cast<uint8_t>(status)).Str(text).Finish();
+#ifdef ES_SERVER_PROTOCOL_DEBUG
+	LogFrame(debug, "->", static_cast<uint8_t>(frame[4]), frame.substr(5));
+#endif
+	outgoing += frame;
+}
+
+
+
+void ServerLink::SendTraded(const Protocol::Traded &traded)
+{
+	if(controller < 0)
+		return;
+	const string frame = Protocol::Writer(Protocol::Type::TRADED).U32(traded.request)
+		.U8(static_cast<uint8_t>(traded.status)).U32(static_cast<uint32_t>(traded.amount)).Str(traded.text).Finish();
+#ifdef ES_SERVER_PROTOCOL_DEBUG
+	LogFrame(debug, "->", static_cast<uint8_t>(frame[4]), frame.substr(5));
+#endif
+	outgoing += frame;
+}
+
+
+
+void ServerLink::SendPlanet(const string &payload)
+{
+	if(controller < 0)
+		return;
+	const string frame = Protocol::Writer(Protocol::Type::PLANET).Raw(payload).Finish();
 #ifdef ES_SERVER_PROTOCOL_DEBUG
 	LogFrame(debug, "->", static_cast<uint8_t>(frame[4]), frame.substr(5));
 #endif

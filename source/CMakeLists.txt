@@ -534,6 +534,8 @@ target_sources(EndlessSkyLib PRIVATE
 	server/ServerInput.h
 	server/ServerLink.cpp
 	server/ServerLink.h
+	server/ServerPlanet.cpp
+	server/ServerPlanet.h
 	server/ServerScript.cpp
 	server/ServerScript.h
 	server/ServerSave.cpp

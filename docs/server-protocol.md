@@ -2,7 +2,7 @@
 
 Server mode (see `server-mode.md`) is driven by one controller over a socket. This document is the protocol's contract. It's generic: it describes one pilot's universe and knows nothing about any particular front end.
 
-**Protocol version: 6.** Version 2 added the snapshot's flagship-destroyed flag. Version 3 added the snapshot's alert causes. Version 4 added what a client needs to draw the view: each object's animation frame and zoom, each ship's swizzle, engine flags, and cloak, effect objects, and the `MODEL`, `OUTFIT`, `SWIZZLE`, and `SHIP_LOOK` descriptors. Version 5 added what a HUD shows of the target: its shields and hull in the snapshot, and each ship's name, type, and government in `SHIP_LOOK`. Version 6 added the map and take-off: `GALAXY`, `ROUTE`, and `DEPARTURE` from server mode, and `PLOT` and `DEPART` from the controller. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
+**Protocol version: 7.** Version 2 added the snapshot's flagship-destroyed flag. Version 3 added the snapshot's alert causes. Version 4 added what a client needs to draw the view: each object's animation frame and zoom, each ship's swizzle, engine flags, and cloak, effect objects, and the `MODEL`, `OUTFIT`, `SWIZZLE`, and `SHIP_LOOK` descriptors. Version 5 added what a HUD shows of the target: its shields and hull in the snapshot, and each ship's name, type, and government in `SHIP_LOOK`. Version 6 added the map and take-off: `GALAXY`, `ROUTE`, and `DEPARTURE` from server mode, and `PLOT` and `DEPART` from the controller. Version 7 added the planet screens: `PLANET` and `TRADED` from server mode, and `TRADE` from the controller. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
 
 ## Connection
 
@@ -178,6 +178,38 @@ The answer to a `DEPART`, or a notice that a mission forced a launch.
 | status | u8 | 0 ready: no warnings. 1 warn: warnings in the text, which a take-off must accept. 2 blocked: the text says why (not landed, no ship that can be the flagship, a dialog or conversation open, a mission offer waiting, a ship that can't fly, fleet capacity, or warnings longer than 4,000 bytes, which no `DEPART` could accept). 3 launched. 4 changed: a take-off whose accepted text no longer matches; the text is the current warnings. |
 | text | str | Endless Sky's own warning text (at most 4,000 bytes), or the reason; for a forced launch, the mission's name when known. A save keeps that name with its `launching` flag. |
 
+### `PLANET` (0x2A)
+
+While landed: the planet screens' shared state. Sent once the planet screen opens, after landing's own changes (cargo pooled, missions paid), and again whenever any of it changes, such as after a `TRADE`. Never sent in flight. Every string is at most 1,024 bytes; a longer one is cut at a character boundary.
+
+| Field | Type | Notes |
+|---|---|---|
+| planet | str | The planet's name. |
+| services | u8 | The planet screens this port has: 1 trading, 2 job board, 4 bank, 8 spaceport, 16 shipyard, 32 outfitter, 64 hire crew. 0 where the planet refuses services. |
+| credits | u64 | The player's credits. |
+| cargo free | u32 | Free tons in the crew's pooled hold. |
+| cargo size | u32 | The hold's size in tons. |
+| news speaker | str | The spaceport news item's speaker, or empty for no news. |
+| news message | str | Its message, with `<planet>` and `<government>` filled in. |
+| news portrait | str | Its portrait's sprite name, or empty. |
+| commodities | u8 count, then each | Every commodity, in Endless Sky's order; `TRADE` names them by this index. |
+| (each) name | str | |
+| (each) price | u32 | Credits per ton here; 0 where it isn't traded. |
+| (each) held | u32 | Tons in the hold. |
+
+Endless Sky fires some events when a screen opens. With no screens open here, server mode fires them once per landing, on landing, with the planet screen on top: landing mission offers first (as the planet screen does), then spaceport mission offers, one a tick, then the spaceport's blocked-mission notices, one at a time. The news item is picked once per landing, when the planet screen opens; every `PLANET` on that landing carries it.
+
+### `TRADED` (0x2B)
+
+The answer to a `TRADE`, before the next `SNAPSHOT`.
+
+| Field | Type | Notes |
+|---|---|---|
+| request | u32 | The `TRADE` it answers. |
+| status | u8 | 0 done, 1 refused. |
+| amount | i32 | Tons bought (positive) or sold (negative); 0 when refused. |
+| text | str | Why it was refused: not landed, the planet screen not open yet, a message or conversation open over the planet screen, no trading here, no such commodity, not traded here, the hold full, too few credits, or none aboard to sell. |
+
 ### `SNAPSHOT` (0x21)
 
 Sent on every tick whose number is a multiple of `interval` (from `AUTH`), after that tick's simulation step has finished. Tick numbers count from 0 at `READY` and never repeat.
@@ -311,6 +343,16 @@ Check or take the planet's take-off, in the order the planet screen runs it, wit
 A take-off launches only when the checks find exactly the accepted text (empty when there are no warnings); otherwise it answers changed with the current text and stays landed. So nobody launches past a warning they didn't see. Accepting a warning does what OK on its dialog does: out-of-system ships that can't fly are parked, and cargo that doesn't fit is sold or stored.
 
 Each `DEPART` gets one `DEPARTURE` with its request number, before the next `SNAPSHOT`.
+
+### `TRADE` (0x33)
+
+Buy or sell a commodity, as the trading screen does, against the player's state when it arrives: at the current price, and only as many tons as credits, hold space, or cargo allow. Only with the planet screen on top: a dialog or conversation over it refuses trades until it's answered, as it covers the trading screen in single-player (and a conversation's saves would drop them). Trades and `DEPART`s apply one at a time, in the order they came.
+
+| Field | Type | Notes |
+|---|---|---|
+| request | u32 | Echoed in `TRADED`. 0 is a protocol error. |
+| commodity | u8 | An index into `PLANET`'s commodities. |
+| amount | i32 | Tons to buy (positive) or sell (negative). |
 
 ## Debug printing
 

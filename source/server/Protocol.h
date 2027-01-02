@@ -26,7 +26,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 // here touches a socket, so the parser can be tested and fuzzed on its own.
 namespace Protocol {
 	// Any change to a message's layout or meaning bumps this.
-	constexpr uint16_t VERSION = 6;
+	constexpr uint16_t VERSION = 7;
 	constexpr uint32_t MAGIC = 0x56535345;
 	// The longest frame the controller may send, length field included.
 	constexpr size_t MAX_CONTROLLER_FRAME = 4096;
@@ -49,9 +49,12 @@ namespace Protocol {
 		GALAXY = 0x27,
 		ROUTE = 0x28,
 		DEPARTURE = 0x29,
+		PLANET = 0x2A,
+		TRADED = 0x2B,
 		COMMAND = 0x30,
 		PLOT = 0x31,
 		DEPART = 0x32,
+		TRADE = 0x33,
 		ERROR = 0x7F,
 	};
 
@@ -177,6 +180,34 @@ namespace Protocol {
 
 	// DEPARTURE statuses.
 	enum class DepartureStatus : uint8_t { READY = 0, WARN = 1, BLOCKED = 2, LAUNCHED = 3, CHANGED = 4 };
+
+	// A commodity trade: a GameData::Commodities() index, in PLANET's order,
+	// and tons to buy (positive) or sell (negative).
+	struct Trade {
+		uint32_t request = 0;
+		uint8_t commodity = 0;
+		int32_t amount = 0;
+	};
+	bool ParseTrade(const std::string &body, Trade &trade, std::string &error);
+
+	// TRADED statuses, and the reply: the tons actually traded (as far as
+	// credits, space, and cargo allowed), or why none were.
+	enum class TradeStatus : uint8_t { DONE = 0, REFUSED = 1 };
+	struct Traded {
+		uint32_t request = 0;
+		TradeStatus status = TradeStatus::REFUSED;
+		int32_t amount = 0;
+		std::string text;
+	};
+
+	// PLANET service flags: which planet screens the port has.
+	constexpr uint8_t PLANET_TRADING = 1;
+	constexpr uint8_t PLANET_JOBS = 2;
+	constexpr uint8_t PLANET_BANK = 4;
+	constexpr uint8_t PLANET_SPACEPORT = 8;
+	constexpr uint8_t PLANET_SHIPYARD = 16;
+	constexpr uint8_t PLANET_OUTFITTER = 32;
+	constexpr uint8_t PLANET_HIRE_CREW = 64;
 
 	// Compare two tokens in time that doesn't depend on where they differ.
 	bool TokensMatch(const std::string &a, const std::string &b);
