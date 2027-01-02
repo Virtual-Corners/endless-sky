@@ -160,7 +160,6 @@ Files:
  images/land/enceladus_3*
  images/land/enceladus_4*
  images/land/moon1*
- images/ui/galaxy*
  images/ui/pleiades*
  images/planet/callisto*
  images/planet/earth*
@@ -415,13 +414,6 @@ Files:
 Copyright: Becca Tommaso (tommasobecca03@gmail.com)
 License: CC-BY-SA-3.0
 Comment: Derived from works by Rob Lavinsky (under the same license).
-
-Files:
- images/scene/hai?bank*
-Copyright: Tomasz Frankowski
-License: public-domain
- Taken from https://archive.is/uZuiY. This image was uploaded to
- unsplash.com before June 2017, so it is in the public domain.
 
 Files:
  images/scene/hai?shipyard*
@@ -1570,8 +1562,6 @@ Files:
  images/planet/station17*
  images/planet/station-bunrodea*
  images/planet/station-chanai*
- images/planet/penrose-machine*
- images/planet/base*
  images/ship/maeri'het*
  images/ship/subsidurial*
  images/ship/telis'het*
@@ -1793,7 +1783,6 @@ Files:
  images/planet/station-weapon-a3*
  images/planet/station-telescope-a0*
  images/planet/station-telescope-a1*
- images/projectile/avgi?laser?blue*
  images/ship/aberrant?chomper*
  images/ship/aberrant?dancer*
  images/ship/aberrant?hugger*
@@ -1803,7 +1792,6 @@ Files:
  images/ship/aberrant?mole*
  images/ship/aberrant?pike*
  images/ship/aberrant?pileup*
- images/ship/aberrant?traincar*
  images/ship/aberrant?trip*
  images/ship/aberrant?triplet*
  images/ship/aberrant?whiskers*
@@ -1816,7 +1804,6 @@ Files:
  images/thumbnail/aberrant?mole*
  images/thumbnail/aberrant?pike*
  images/thumbnail/aberrant?pileup*
- images/thumbnail/aberrant?traincar*
  images/thumbnail/aberrant?trip*
  images/thumbnail/aberrant?triplet*
  images/thumbnail/aberrant?whiskers*
@@ -2091,7 +2078,6 @@ Files:
  images/projectile/orchid?divert?stage*
  images/projectile/orchid?inactive*
  images/projectile/orchid?terminal*
- images/scene?trefoil?board*
 Copyright: Azure
 License: CC-BY-SA-4.0
 
@@ -2167,11 +2153,10 @@ Files:
  images/ship/avgi?frequentia@sw*
  images/ship/avgi?harmonikos*
  images/ship/avgi?harmonikos@sw*
- images/ship/avgi?intereros*
+ images/ship/avgi?interferos*
  images/ship/avgi?interferos@sw*
  images/ship/avgi?koryfi/*
  images/ship/avgi?melodikos/*
- images/ship/avgi?melodikos@sw*
  images/ship/avgi?optikon*
  images/ship/avgi?phononos*
  images/ship/avgi?photikon*
@@ -2191,7 +2176,6 @@ Files:
  images/ship/avgi?vibratia*
  images/thumbnail/avgi?akoustiki*
  images/thumbnail/avgi?atenuatia*
- images/thumbnail/avgi?atenuatia@sw
  images/thumbnail/avgi?avlaki*
  images/thumbnail/avgi?avlaki@sw*
  images/thumbnail/avgi?diaspersi*
@@ -2200,9 +2184,7 @@ Files:
  images/thumbnail/avgi?frequentia*
  images/thumbnail/avgi?harmonikos*
  images/thumbnail/avgi?harmonikos@sw*
- images/thumbnail/avgi?intereros*
- images/thumbnail/avgi?koryfi/*
- images/thumbnail/avgi?melodikos/*
+ images/thumbnail/avgi?interferos*
  images/thumbnail/avgi?melodikos@sw*
  images/thumbnail/avgi?optikon*
  images/thumbnail/avgi?phononos*
@@ -2211,7 +2193,6 @@ Files:
  images/thumbnail/avgi?prismaios*
  images/thumbnail/avgi?refraktos*
  images/thumbnail/avgi?sonikis*
- images/thumbnail/avgi?tachytia/*
  images/thumbnail/avgi?tremoros*
  images/thumbnail/avgi?undsyni*
  images/thumbnail/avgi?undulon*
@@ -2221,7 +2202,7 @@ License: CC-BY-SA-4.0
 Comment: Derived from works by Becca Tommaso.
 
 Files:
- images/map/milky?way*
+ images/ui/milky?way*
 Copyright: Azure
 License: CC-BY-SA-4.0
 Comment: Derived from works by NASA and Michael Zahniser.
@@ -2459,12 +2440,6 @@ Copyright: Becca Tommaso and Michael Zahniser
 License: CC-BY-SA-4.0
 Comment: Created by a past contributor derived from works by Becca Tommaso and Michael Zahniser (under the same license). Rights relinquished to Becca Tommaso and Michael Zahniser.
 
-Files:
- images/*/korath*reverser*
-Copyright: Michael Zahniser
-License: CC-BY-SA-4.0
-Comment: Created by a past contributor derived from works by Michael Zahniser (under the same license). Rights relinquished to Michael Zahniser.
-
 
 Files:
  images/outfit/beyond?the?hyperdrive*
@@ -2480,14 +2455,9 @@ Comment: Derived from works by Zachary Siple and Michael Zahniser (under the sam
 Files:
  images/effect/dragonflame*
  images/effect/fusionflare*
- images/effect/pwave?shot*
  images/effect/sheragiam*
- images/effect/pwavehp*
  images/effect/ka'het?flare/*
  images/effect/fissionflare*
- images/effect/pwtflare*
- images/effect/explosions/nuke*
- images/effect/culverin*
  images/effect/ranseur*
  images/icon/dragonflame*
  images/icon/shard*
@@ -2901,7 +2871,6 @@ License: CC-BY-SA-4.0
 Comment: Derived from works by Evan Fluharty (under the same license).
 
 Files:
- images/outfit/gat?turret?hardpoint*
  images/outfit/gat?turret*
  images/ship/jackal*
  images/thumbnail/jackal*
@@ -2937,7 +2906,6 @@ Files:
  images/outfit/metallic?hydrogen?cell*
  images/outfit/mh?*
  images/outfit/plasma?discharger*
- images/outfit/stagnation?beamx*
  images/outfit/star?tail?*
  images/outfit/sword*
  images/planet/aera*
@@ -2969,7 +2937,6 @@ Files:
  images/effect/chfire*
  images/effect/composed*
  images/effect/drain*
- images/effect/irfite*
  images/effect/tractor?beam*
  images/effect/yellow?spark*
  images/effect/*scin?flare*
@@ -2998,7 +2965,6 @@ Files:
  images/outfit/choleric?turret*
  images/outfit/crusade?battery*
  images/outfit/firestorm?battery*
- images/outfit/firestorm?rack*
  images/outfit/firestorm?torpedo*
  images/outfit/guile?pulse?laser*
  images/outfit/ion?torch*
@@ -3031,7 +2997,6 @@ Files:
  images/projectile/acuit*
  images/projectile/astuit*
  images/projectile/ballistic*
- images/projectile/chloeric*
  images/projectile/firestorm?torpedo*
  images/projectile/guile?pulse?laser*
  images/projectile/irate*
@@ -3040,7 +3005,6 @@ Files:
  images/projectile/neutron?bolt*
  images/projectile/thorax?cannon*
  images/projectile/torch*
- images/scene/rulei?flash*
  images/ship/*astral*
  images/ship/*ayym*
  images/ship/embersylph*
@@ -3162,9 +3126,8 @@ Comment: Derived from works by Michael Zahniser (under the same license) and 101
 Files:
  sounds/avgi?launch?external*
  sounds/avgi?launch?internal*
- sounds/bunrodea?am*
  sounds/coalition?launch*
- sounds/culverin?
+ sounds/culverin*
  sounds/drill*
  sounds/ember?tear*
  sounds/ember?tear?hit*
@@ -3243,7 +3206,7 @@ License: CC-BY-SA-4.0
 Comment: Derived from works by Michael Zahniser (under the same license) and Lia Gerty (under the same licence).
 
 Files:
- images/hardpoint/microbot?factory*
+ images/hardpoint/factory/microbot?factory*
  images/ship/-nra-ret*
  images/ship/ikatila-ej*
  images/ship/korsmanath?a-awoj*
@@ -3264,7 +3227,6 @@ Comment: Derived from work by Griffin Schutte (theronepic@gmail.com) (under same
 License: CC-BY-SA-4.0
 
 Files:
- images/projectiles/ionic?blast*
  images/ship/kestrel*
  images/ship/kestrelc*
  images/ship/kestrele*
@@ -3305,7 +3267,7 @@ License: CC-BY-SA-4.0
 Comment: Derived from works by Maximilian Korber (under the same license) and Amazinite (under the same license).
 
 Files:
- sounds/remnant?afterburner.wav
+ sounds/remnant?afterburner*
 Copyright: Public Domain
 License: public-domain
  Based on public domain sounds taken from freesound.org, edit done by Saugia.
@@ -3818,7 +3780,6 @@ Files:
  images/outfit/large?successor?thruster*
  images/outfit/medium?betavoltaic*
  images/outfit/medium?successor?reactor*
- images/outfit/medium?successor?repair*
  images/outfit/medium?successor?reverse*
  images/outfit/medium?successor?shield*
  images/outfit/medium?successor?steering*
@@ -3833,7 +3794,6 @@ Files:
  images/outfit/small?betavoltaic*
  images/outfit/small?successor?battery*
  images/outfit/small?successor?reactor*
- images/outfit/small?successor?repair*
  images/outfit/small?successor?reverse*
  images/outfit/small?successor?shield*
  images/outfit/small?successor?steering*
@@ -4029,8 +3989,7 @@ License: CC-BY-SA-3.0
 Comment: Taken from https://commons.wikimedia.org/wiki/File:Salar_Maricunga_Atacama.jpg. Cropped and edited.
 
 Files:
- images/holovid?zone*
- images/phantom?pallet*
+ images/outfit/holovid?zone*
 Copyright: None (placed in public domain by an anonymous author)
 License: CC0
 Comment: Uses public domain textures from texture.ninja. Meshes were made by an anonymous author in 2023-2024.
