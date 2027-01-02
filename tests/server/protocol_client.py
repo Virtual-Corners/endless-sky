@@ -32,10 +32,12 @@ import tempfile
 import time
 
 EXECUTABLE, RESOURCES, MANIFEST, CONFIG_TEMPLATE, FLIGHT = sys.argv[1:6]
-VERSION = 3
+VERSION = 4
 MAGIC = 0x56535345
 HELLO, AUTH, READY, PING, PONG, SPRITE, SNAPSHOT, SYSTEM, ERROR = 1, 2, 3, 0x10, 0x11, 0x20, 0x21, 0x22, 0x7F
 COMMAND = 0x30
+MODEL, OUTFIT, SWIZZLE, SHIP_LOOK = 0x23, 0x24, 0x25, 0x26
+SHIP, EFFECT = 1, 7
 # COMMAND wire bits (docs/server-protocol.md).
 KEYS = ["FORWARD", "LEFT", "RIGHT", "BACK", "AFTERBURNER", "PRIMARY", "SECONDARY", "SELECT", "LAND", "BOARD", "HAIL",
 	"SCAN", "JUMP", "FLEET_JUMP", "TARGET", "NEAREST", "NEAREST_ASTEROID", "DEPLOY", "CLOAK", "AUTOSTEER", "SHIFT",
@@ -147,6 +149,13 @@ class Body:
 		return text
 
 
+def read_object(reader):
+	"""One snapshot object: id, kind, sprite, x, y, vx, vy, angle, frame, zoom,
+	and for ships also swizzle, flags, cloak."""
+	common = reader.take("IBIfffffff")
+	return common + reader.take("HBf") if common[1] == SHIP else common
+
+
 def handshake(sock, token, version=VERSION, interval=1):
 	kind, body = read_frame(sock)
 	reader = Body(body)
@@ -232,7 +241,7 @@ def scenario_stream():
 					flagship, target, target_stellar = reader.take("III")
 					stats = reader.take("fffff")
 					count = reader.take("H")
-					objects = [reader.take("IBIfffff") for _ in range(count)]
+					objects = [read_object(reader) for _ in range(count)]
 					if reader.offset != len(body):
 						raise ValueError("snapshot length mismatch")
 					undeclared += sum(1 for o in objects if o[2] and o[2] not in sprites)
@@ -314,7 +323,7 @@ class Snapshot:
 		self.planet = reader.string()
 		self.flagship, self.target, self.target_stellar = reader.take("III")
 		self.stats = reader.take("fffff")
-		self.objects = [reader.take("IBIfffff") for _ in range(reader.take("H"))]
+		self.objects = [read_object(reader) for _ in range(reader.take("H"))]
 		self.landed = bool(self.flags & 1)
 
 	def ship(self):
@@ -546,10 +555,13 @@ def scenario_alerts(script_name, bits, checks, save="Alert Pilot.txt"):
 	try:
 		# A fixed seed on one thread makes the AI's choices (where a fleet
 		# arrives, whether a surveillance ship scans) the same on every run.
-		# Seed 3 brings the pirates in range within the script's window; of
-		# seeds 1 to 7 only 3 did. If the data or AI changes, pick another.
+		# Seed 1 brings the pirates in range within the script's window; of
+		# seeds 1 to 8, 1, 2, and 4 pass all three scripts. Anything that draws
+		# random numbers changes which seeds work (animated sprites' random
+		# start frames moved it off seed 3): if the data or AI changes, probe
+		# seeds with only these scenarios and pick another.
 		pilot = Pilot(name, save=save,
-			extra=("--rngseed", "3", "--tq-threads", "1", "--server-script", script))
+			extra=("--rngseed", "1", "--tq-threads", "1", "--server-script", script))
 	except (RuntimeError, OSError, EOFError) as error:
 		result(False, f"{name}: {error}")
 		return
@@ -618,6 +630,102 @@ def scenario_destroyed_flagship():
 		result(status == 0, f"{name}: server mode exits 0 when the script ends (exit {status})")
 
 
+def scenario_view():
+	"""The drawing descriptors (mvds): every ship's look, model, outfits, and
+	swizzle are declared before a snapshot uses them, and snapshots carry
+	animation frames, engine flags, and effects. Runs view.txt's fight."""
+	token = secrets.token_hex(16)
+	server = Server(token, ["--server-script", os.path.join(os.path.dirname(FLIGHT), "view.txt"),
+		"--rngseed", "3", "--tq-threads", "1"])
+	sprites, models, outfits, swizzles, looks = {}, {}, {}, {}, {}
+	late, sizes, thrusting, kinds, swizzled, effects, animated = [], [], 0, set(), set(), 0, 0
+	# ES_VIEW_RECORD names a file to keep the raw frames in, for measuring the
+	# game server's relay against a real fight. Not set in CI.
+	record = open(os.environ["ES_VIEW_RECORD"], "wb") if os.environ.get("ES_VIEW_RECORD") else None
+	try:
+		sock = server.connect()
+		handshake(sock, token, interval=1)
+		read_frame(sock)
+		while True:
+			kind, body = read_frame(sock)
+			if record:
+				record.write(frame(kind, body))
+			reader = Body(body)
+			if kind == SPRITE:
+				sprite = reader.take("I")
+				sprites[sprite] = reader.string()
+			elif kind == MODEL:
+				model, name = reader.take("I"), reader.string()
+				points = []
+				for _ in range(3):
+					points.append([reader.take("ffffBB") for _ in range(reader.take("B"))])
+				if reader.offset != len(body):
+					raise ValueError("MODEL length mismatch")
+				models[model] = (name, points)
+			elif kind == OUTFIT:
+				outfit, name = reader.take("I"), reader.string()
+				ids = reader.take("IIII")
+				late += [f"outfit {name} sprite {i}" for i in ids if i and i not in sprites]
+				outfits[outfit] = (name, ids)
+			elif kind == SWIZZLE:
+				swizzle, name = reader.take("H"), reader.string()
+				swizzles[swizzle] = (name, reader.take("f" * 16))
+			elif kind == SHIP_LOOK:
+				ship, model = reader.take("II")
+				flares = [reader.take("IH") for _ in range(reader.take("B"))]
+				hardpoints = [reader.take("ffBIf") for _ in range(reader.take("B"))]
+				if reader.offset != len(body):
+					raise ValueError("SHIP_LOOK length mismatch")
+				late += [f"ship {ship} model {model}"] if model not in models else []
+				late += [f"ship {ship} outfit {o}" for o, _ in flares if o not in outfits]
+				late += [f"ship {ship} hardpoint outfit {h[3]}" for h in hardpoints if h[3] and h[3] not in outfits]
+				looks[ship] = (model, flares, hardpoints)
+			elif kind == SNAPSHOT:
+				snapshot = Snapshot(body)
+				if snapshot.tick % 3 == 0:
+					sizes.append(len(body) + 5)
+				for o in snapshot.objects:
+					kinds.add(o[1])
+					if o[1] == SHIP:
+						if o[0] not in looks:
+							late.append(f"snapshot ship {o[0]} before its look")
+						if o[10] and o[10] not in swizzles:
+							late.append(f"snapshot swizzle {o[10]}")
+						if o[10]:
+							swizzled.add(o[0])
+						if o[0] == snapshot.flagship and o[11] & 1:
+							thrusting += 1
+					elif o[1] == EFFECT:
+						effects += 1
+						if o[8] > 0:
+							animated += 1
+	except EOFError:
+		pass
+	except (OSError, ValueError, struct.error) as error:
+		result(False, f"view stopped: {error!r}\n" + server.output()[-2000:])
+	finally:
+		if record:
+			record.close()
+		status = server.wait()
+		server.close()
+	result(not late, f"view: every model, outfit, sprite, and swizzle is declared before use ({late[:3]})")
+	flared = [o for o in outfits.values() if o[1][0]]
+	armed = [h for look in looks.values() for h in look[2] if h[3] and outfits[h[3]][1][3]]
+	result(models and flared and armed and any(m[1][0] for m in models.values()),
+		f"view: {len(looks)} ship looks over {len(models)} models, {len(flared)} flare outfits,"
+		f" {len(armed)} hardpoints with a sprite")
+	result(swizzled and all(len(m[1]) == 16 for m in swizzles.values()),
+		f"view: {len(swizzled)} ships drawn with one of {len(swizzles)} swizzles")
+	result(thrusting > 0, f"view: the flagship's thrust flag was set in {thrusting} snapshots")
+	result(effects > 0 and 5 in kinds, f"view: {effects} effect and some projectile entries in the fight")
+	result(animated > effects // 10, f"view: effects animate ({animated} of {effects} past frame 0)")
+	result(status == 0, f"view: server mode exits 0 when the script ends (exit {status})")
+	if sizes:
+		ordered = sorted(sizes)
+		print(f"view: server mode's snapshot bytes, every third tick: median {ordered[len(ordered) // 2]},"
+			f" 95th percentile {ordered[len(ordered) * 95 // 100]}, largest {ordered[-1]}", flush=True)
+
+
 def scenario_no_token():
 	server = Server("", env_token=False)
 	try:
@@ -629,6 +737,7 @@ def scenario_no_token():
 
 
 scenario_stream()
+scenario_view()
 scenario_disconnect()
 refused("a wrong token is refused",
 	lambda sock, token: handshake(sock, "x" * 32), "wrong token")

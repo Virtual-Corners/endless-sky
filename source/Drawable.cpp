@@ -20,6 +20,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "GameData.h"
 #include "image/MaskManager.h"
 #include "Random.h"
+#include "server/ServerMode.h"
 #include "image/Sprite.h"
 #include "image/SpriteSet.h"
 
@@ -296,7 +297,10 @@ void Drawable::SetStep(int step) const
 	// If the step is negative or there is no sprite, do nothing. This updates
 	// and caches the mask and the frame so that if further queries are made at
 	// this same time step, we don't need to redo the calculations.
-	if(step == currentStep || step < 0 || !sprite || !sprite->IsLoaded())
+	// server-mode hook: server mode never loads pixels; its sprites take their
+	// frame counts from the sprite manifest, which is enough to animate.
+	const bool loaded = sprite && (sprite->IsLoaded() || (ServerMode::IsRunning() && sprite->HasDimensions()));
+	if(step == currentStep || step < 0 || !loaded)
 		return;
 	currentStep = step;
 

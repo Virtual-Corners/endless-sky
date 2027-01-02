@@ -23,9 +23,11 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 
 class Body;
 class Engine;
+class Outfit;
 class PlayerInfo;
 class Ship;
 class Sprite;
+class Swizzle;
 class System;
 
 
@@ -61,6 +63,7 @@ private:
 		ASTEROID = 4,
 		PROJECTILE = 5,
 		FLOTSAM = 6,
+		EFFECT = 7,
 	};
 
 	// An id for an object known by a shared pointer. A new object at a freed
@@ -68,9 +71,19 @@ private:
 	template<class T>
 	uint32_t SharedId(const std::shared_ptr<T> &object);
 	uint32_t SpriteId(const Sprite *sprite, std::vector<std::string> &frames);
-	// Add an object to the snapshot, unless it's full. Returns whether it was added.
+	// Add an object to the snapshot, unless it's full. Returns whether it was
+	// added. `extra` is appended after the common fields (a ship's look).
 	bool AddObject(std::string &objects, uint16_t &count, uint32_t id, Kind kind, const Body &body,
-		std::vector<std::string> &frames);
+		std::vector<std::string> &frames, const std::string &extra = std::string());
+	// Drawing descriptors (mvds): each is sent once, before its first use.
+	uint32_t ModelId(const Ship &ship, std::vector<std::string> &frames);
+	uint32_t OutfitId(const Outfit *outfit, std::vector<std::string> &frames);
+	uint16_t SwizzleId(const Swizzle *swizzle, std::vector<std::string> &frames);
+	// A ship's model, engine outfits, and hardpoints: before its first
+	// snapshot, and again whenever they change.
+	void SendLook(uint32_t id, const Ship &ship, std::vector<std::string> &frames);
+	// The per-ship fields a snapshot adds after the common ones.
+	std::string ShipExtra(const Ship &ship, std::vector<std::string> &frames);
 
 
 private:
@@ -82,6 +95,16 @@ private:
 	std::vector<uint32_t> stellarIds;
 	std::vector<uint32_t> asteroidIds;
 	std::map<const Sprite *, uint32_t> spriteIds;
+	// Keyed by model and variant name: a variant can move its engines.
+	std::map<std::string, uint32_t> modelIds;
+	std::map<const Outfit *, uint32_t> outfitIds;
+	std::map<const Swizzle *, uint16_t> swizzleIds;
+	std::map<uint32_t, uint32_t> visualIds;
+	// The last SHIP_LOOK payload sent for each live ship, so a look is sent
+	// again when it changes (new outfits after a landing).
+	std::map<uint32_t, std::string> lookPayloads;
+	// Engine::step at the snapshot being written, for animation frames.
+	int writeStep = 0;
 
 	uint8_t alerts = 0;
 	const Ship *lastFlagship = nullptr;

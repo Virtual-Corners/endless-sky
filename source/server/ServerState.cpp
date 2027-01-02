@@ -15,12 +15,15 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "ServerState.h"
 
+#include "../Armament.h"
 #include "../AsteroidField.h"
 #include "../Body.h"
 #include "../Engine.h"
 #include "../Flotsam.h"
 #include "../Government.h"
+#include "../Hardpoint.h"
 #include "../Minable.h"
+#include "../Outfit.h"
 #include "../Planet.h"
 #include "../PlayerInfo.h"
 #include "../Projectile.h"
@@ -29,7 +32,10 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../ShipEvent.h"
 #include "../image/Sprite.h"
 #include "../StellarObject.h"
+#include "../Swizzle.h"
 #include "../System.h"
+#include "../Visual.h"
+#include "../Weapon.h"
 
 #include <algorithm>
 #include <cmath>
@@ -75,7 +81,7 @@ uint32_t ServerState::SpriteId(const Sprite *sprite, vector<string> &frames)
 
 
 bool ServerState::AddObject(string &objects, uint16_t &count, uint32_t id, Kind kind, const Body &body,
-	vector<string> &frames)
+	vector<string> &frames, const string &extra)
 {
 	if(count == numeric_limits<uint16_t>::max())
 		return false;
@@ -84,9 +90,126 @@ bool ServerState::AddObject(string &objects, uint16_t &count, uint32_t id, Kind 
 	object.U32(id).U8(static_cast<uint8_t>(kind)).U32(SpriteId(body.GetSprite(), frames))
 		.F32(body.Position().X()).F32(body.Position().Y())
 		.F32(body.Velocity().X()).F32(body.Velocity().Y())
-		.F32(body.Facing().Degrees());
-	objects += object.Payload();
+		.F32(body.Facing().Degrees()).F32(body.GetFrame(writeStep)).F32(body.Zoom());
+	objects += object.Payload() + extra;
 	return true;
+}
+
+
+
+uint32_t ServerState::ModelId(const Ship &ship, vector<string> &frames)
+{
+	const string key = ship.TrueModelName() + '\n' + ship.VariantName();
+	auto it = modelIds.find(key);
+	if(it != modelIds.end())
+		return it->second;
+	const uint32_t id = static_cast<uint32_t>(modelIds.size() + 1);
+	modelIds[key] = id;
+	Protocol::Writer model(Protocol::Type::MODEL);
+	model.U32(id).Str(ship.TrueModelName());
+	auto engines = [&model](const vector<Ship::EnginePoint> &points) {
+		const size_t count = min<size_t>(points.size(), numeric_limits<uint8_t>::max());
+		model.U8(static_cast<uint8_t>(count));
+		for(size_t i = 0; i < count; ++i)
+			model.F32(points[i].X()).F32(points[i].Y()).F32(points[i].zoom).F32(points[i].facing.Degrees())
+				.U8(points[i].side).U8(points[i].steering);
+	};
+	engines(ship.EnginePoints());
+	engines(ship.ReverseEnginePoints());
+	engines(ship.SteeringEnginePoints());
+	frames.push_back(model.Finish());
+	return id;
+}
+
+
+
+uint32_t ServerState::OutfitId(const Outfit *outfit, vector<string> &frames)
+{
+	if(!outfit)
+		return 0;
+	auto it = outfitIds.find(outfit);
+	if(it != outfitIds.end())
+		return it->second;
+	const uint32_t id = static_cast<uint32_t>(outfitIds.size() + 1);
+	outfitIds[outfit] = id;
+	auto first = [this, &frames](const vector<pair<Drawable, int>> &sprites) {
+		return sprites.empty() ? 0 : SpriteId(sprites.front().first.GetSprite(), frames);
+	};
+	const shared_ptr<const Weapon> &weapon = outfit->GetWeapon();
+	const uint32_t flare = first(outfit->FlareSprites());
+	const uint32_t reverse = first(outfit->ReverseFlareSprites());
+	const uint32_t steering = first(outfit->SteeringFlareSprites());
+	const uint32_t hardpoint = weapon ? SpriteId(weapon->HardpointSprite().GetSprite(), frames) : 0;
+	frames.push_back(Protocol::Writer(Protocol::Type::OUTFIT).U32(id).Str(outfit->TrueName())
+		.U32(flare).U32(reverse).U32(steering).U32(hardpoint).Finish());
+	return id;
+}
+
+
+
+uint16_t ServerState::SwizzleId(const Swizzle *swizzle, vector<string> &frames)
+{
+	if(!swizzle || swizzle->IsIdentity())
+		return 0;
+	auto it = swizzleIds.find(swizzle);
+	if(it != swizzleIds.end())
+		return it->second;
+	if(swizzleIds.size() >= numeric_limits<uint16_t>::max())
+		return 0;
+	const uint16_t id = static_cast<uint16_t>(swizzleIds.size() + 1);
+	swizzleIds[swizzle] = id;
+	Protocol::Writer message(Protocol::Type::SWIZZLE);
+	message.U16(id).Str(swizzle->TrueName());
+	const float *matrix = swizzle->MatrixPtr();
+	for(int i = 0; i < 16; ++i)
+		message.F32(matrix[i]);
+	frames.push_back(message.Finish());
+	return id;
+}
+
+
+
+void ServerState::SendLook(uint32_t id, const Ship &ship, vector<string> &frames)
+{
+	const uint32_t model = ModelId(ship, frames);
+	Protocol::Writer look(Protocol::Type::SHIP_LOOK);
+	look.U32(id).U32(model);
+	// Outfits that draw engine flares, each with how many are installed.
+	vector<pair<uint32_t, int>> flares;
+	for(const auto &[outfit, count] : ship.Outfits())
+		if(!outfit->FlareSprites().empty() || !outfit->ReverseFlareSprites().empty()
+				|| !outfit->SteeringFlareSprites().empty())
+			flares.emplace_back(OutfitId(outfit, frames), count);
+	const size_t flareCount = min<size_t>(flares.size(), numeric_limits<uint8_t>::max());
+	look.U8(static_cast<uint8_t>(flareCount));
+	for(size_t i = 0; i < flareCount; ++i)
+		look.U32(flares[i].first).U16(static_cast<uint16_t>(min(flares[i].second, 65535)));
+	const vector<Hardpoint> &hardpoints = ship.Weapons();
+	const size_t pointCount = min<size_t>(hardpoints.size(), numeric_limits<uint8_t>::max());
+	look.U8(static_cast<uint8_t>(pointCount));
+	for(size_t i = 0; i < pointCount; ++i)
+	{
+		const Hardpoint &point = hardpoints[i];
+		look.F32(point.GetPoint().X()).F32(point.GetPoint().Y()).U8(point.IsTurret() ? 1 : 0)
+			.U32(OutfitId(point.GetOutfit(), frames)).F32(point.GetIdleAngle().Degrees());
+	}
+	string &sent = lookPayloads[id];
+	if(sent == look.Payload())
+		return;
+	sent = look.Payload();
+	frames.push_back(look.Finish());
+}
+
+
+
+string ServerState::ShipExtra(const Ship &ship, vector<string> &frames)
+{
+	const double steering = ship.SteeringDirection();
+	const uint8_t flags = (ship.IsThrusting() ? 1 : 0) | (ship.IsReversing() ? 2 : 0)
+		| (ship.IsSteering() && steering < 0. ? 4 : 0) | (ship.IsSteering() && steering > 0. ? 8 : 0);
+	Protocol::Writer extra(Protocol::Type::SNAPSHOT);
+	extra.U16(SwizzleId(ship.GetSwizzle(), frames)).U8(flags).F32(static_cast<float>(ship.Cloaking()));
+	return extra.Payload();
 }
 
 
@@ -148,6 +271,8 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 		system = current;
 		sharedIds.clear();
 		projectileIds.clear();
+		visualIds.clear();
+		lookPayloads.clear();
 		stellarIds.clear();
 		asteroidIds.clear();
 		frames.push_back(Protocol::Writer(Protocol::Type::SYSTEM)
@@ -158,6 +283,7 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 	const Planet *planet = player.GetPlanet();
 	const bool inFlight = flagship && !planet;
 	const Point center = flagship ? flagship->Position() : Point();
+	writeStep = engine.step;
 	auto nearby = [&center](const Point &position) {
 		return position.Distance(center) <= NEARBY;
 	};
@@ -185,7 +311,8 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 			if(ship->GetSystem() != system || (ship->IsCloaked() && !ship->IsYours()))
 				continue;
 			const uint32_t id = SharedId(ship);
-			if(AddObject(objects, count, id, Kind::SHIP, *ship, frames))
+			SendLook(id, *ship, frames);
+			if(AddObject(objects, count, id, Kind::SHIP, *ship, frames, ShipExtra(*ship, frames)))
 				shipIds[ship.get()] = id;
 		}
 		auto it = shipIds.find(flagship);
@@ -241,13 +368,32 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 		}
 		projectileIds.swap(liveProjectiles);
 
+		// Effects (explosions, impacts, engine flames): short-lived, so their
+		// ids come from a counter hook like projectiles'.
+		map<uint32_t, uint32_t> liveVisuals;
+		for(const Visual &visual : engine.visuals)
+		{
+			auto found = visualIds.find(visual.StreamId());
+			const uint32_t id = found == visualIds.end() ? ++nextId : found->second;
+			liveVisuals[visual.StreamId()] = id;
+			if(nearby(visual.Position()))
+				AddObject(objects, count, id, Kind::EFFECT, visual, frames);
+		}
+		visualIds.swap(liveVisuals);
+
 		for(const shared_ptr<Flotsam> &item : engine.flotsam)
 			if(nearby(item->Position()))
 				AddObject(objects, count, SharedId(item), Kind::FLOTSAM, *item, frames);
 
 		// Forget objects that are gone, so the map doesn't grow without bound.
 		for(auto it = sharedIds.begin(); it != sharedIds.end(); )
-			it = it->second.first.expired() ? sharedIds.erase(it) : next(it);
+			if(it->second.first.expired())
+			{
+				lookPayloads.erase(it->second.second);
+				it = sharedIds.erase(it);
+			}
+			else
+				++it;
 	}
 
 	Protocol::Writer snapshot(Protocol::Type::SNAPSHOT);

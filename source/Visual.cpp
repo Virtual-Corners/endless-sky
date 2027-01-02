@@ -19,6 +19,8 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "Effect.h"
 #include "Random.h"
 
+#include <atomic>
+
 using namespace std;
 
 
@@ -68,4 +70,22 @@ void Visual::Move()
 		position += velocity;
 		angle += spin;
 	}
+}
+
+
+
+// server-mode hook: see Visual.h.
+uint32_t Visual::StreamId() const
+{
+	return streamId;
+}
+
+
+
+// server-mode hook: visuals are created off the main thread (in the engine's
+// calculation task), so the counter is atomic.
+uint32_t Visual::NextStreamId()
+{
+	static atomic<uint32_t> next = 0;
+	return ++next;
 }

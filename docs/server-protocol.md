@@ -2,7 +2,7 @@
 
 Server mode (see `server-mode.md`) is driven by one controller over a socket. This document is the protocol's contract. It's generic: it describes one pilot's universe and knows nothing about any particular front end.
 
-**Protocol version: 3.** Version 2 added the snapshot's flagship-destroyed flag. Version 3 added the snapshot's alert causes. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
+**Protocol version: 4.** Version 2 added the snapshot's flagship-destroyed flag. Version 3 added the snapshot's alert causes. Version 4 added what a client needs to draw the view: each object's animation frame and zoom, each ship's swizzle, engine flags, and cloak, effect objects, and the `MODEL`, `OUTFIT`, `SWIZZLE`, and `SHIP_LOOK` descriptors. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
 
 ## Connection
 
@@ -83,6 +83,58 @@ Sent after `READY` and whenever the pilot enters a new system, before the first 
 |---|---|---|
 | name | str | The system's true name. |
 
+### `MODEL` (0x23)
+
+Sent once per ship model and variant (a variant can move its engines), before the first `SHIP_LOOK` that uses it. Engine points are where a ship's flares draw.
+
+| Field | Type | Notes |
+|---|---|---|
+| model | u32 | The id `SHIP_LOOK` uses. Never 0. |
+| name | str | Endless Sky's true model name, such as `Star Barge`. |
+| engines | engine list | Forward engine points. |
+| reverse engines | engine list | Reverse engine points. |
+| steering engines | engine list | Steering engine points. |
+
+An engine list is a u8 count (at most 255; any more are left out), then per point: x (f32) and y (f32) in pixels at 1x from the sprite's center, with +y toward the ship's stern; zoom (f32), the flare's scale; facing (f32) in degrees, relative to the ship; side (u8: 0 drawn under the ship, 1 over it); steering (u8: 0 none, 1 left, 2 right; steering engines only).
+
+### `OUTFIT` (0x24)
+
+Sent once per outfit, before the first `SHIP_LOOK` that uses it.
+
+| Field | Type | Notes |
+|---|---|---|
+| outfit | u32 | The id `SHIP_LOOK` uses. Never 0. |
+| name | str | Endless Sky's true outfit name. |
+| flare | u32 | A `SPRITE` id for the forward engine flare, or 0. |
+| reverse flare | u32 | A `SPRITE` id for the reverse flare, or 0. |
+| steering flare | u32 | A `SPRITE` id for the steering flare, or 0. |
+| hardpoint | u32 | A `SPRITE` id drawn at a hardpoint holding this weapon, or 0. |
+
+Only the first flare sprite of each kind is sent.
+
+### `SWIZZLE` (0x25)
+
+Sent once per swizzle, before the first `SNAPSHOT` that uses it. A swizzle recolors a ship's sprite for its government.
+
+| Field | Type | Notes |
+|---|---|---|
+| swizzle | u16 | The id snapshots use. Never 0; 0 in a snapshot means no recoloring. |
+| name | str | Endless Sky's swizzle name. |
+| matrix | f32[16] | Endless Sky's 4x4 color matrix, as `Swizzle::MatrixPtr` gives it: entry 4i + j is how much input channel j (red, green, blue, alpha) adds to output channel i. |
+
+### `SHIP_LOOK` (0x26)
+
+Sent before the first `SNAPSHOT` that lists a ship, and again whenever its look changes (new outfits after a landing). A ship's look is forgotten with its id.
+
+| Field | Type | Notes |
+|---|---|---|
+| ship | u32 | The ship's object id. |
+| model | u32 | A `MODEL` id. |
+| flare count | u8 | Installed outfits that draw engine flares (at most 255). |
+| flares | (outfit u32, count u16)[flare count] | An `OUTFIT` id and how many are installed. |
+| hardpoint count | u8 | The ship's hardpoints (at most 255). |
+| hardpoints | hardpoint[hardpoint count] | x, y (f32, pixels at 1x from the sprite's center), turret (u8, 1 for a turret), outfit (u32, an `OUTFIT` id or 0 when empty), angle (f32, the idle angle in degrees relative to the ship; a turret's live aim isn't sent). |
+
 ### `SNAPSHOT` (0x21)
 
 Sent on every tick whose number is a multiple of `interval` (from `AUTH`), after that tick's simulation step has finished. Tick numbers count from 0 at `READY` and never repeat.
@@ -109,19 +161,29 @@ Each object:
 | Field | Type | Notes |
 |---|---|---|
 | id | u32 | Stable for the object's life in this system. Never 0. |
-| kind | u8 | 1 ship, 2 stellar object, 3 minable, 4 asteroid, 5 projectile, 6 flotsam. |
+| kind | u8 | 1 ship, 2 stellar object, 3 minable, 4 asteroid, 5 projectile, 6 flotsam, 7 effect. |
 | sprite | u32 | A `SPRITE` id, or 0 if the object has no sprite. |
 | x, y | f32 | Position, in world units. |
 | vx, vy | f32 | Velocity, in world units per tick. |
 | angle | f32 | Facing, in degrees (0 is up, clockwise). |
+| frame | f32 | The sprite's animation frame now; a fraction blends two frames. Server mode animates from the sprite manifest's frame counts. |
+| zoom | f32 | The drawn scale: 1 normally, smaller while landing or taking off. |
 
-Which objects are sent, while in flight: every ship in the system (the flagship included, fully cloaked ships that aren't the pilot's left out), every stellar object, and the minables, asteroids, projectiles, and flotsam within 4,000 units of the flagship. While landed, `count` is 0.
+A ship (kind 1) then adds:
+
+| Field | Type | Notes |
+|---|---|---|
+| swizzle | u16 | A `SWIZZLE` id, or 0. |
+| engines | u8 | Bit 0: thrusting. Bit 1: reversing. Bit 2: steering left. Bit 3: steering right. Other bits are 0. |
+| cloak | f32 | 0 visible to 1 fully cloaked. |
+
+Which objects are sent, while in flight: every ship in the system (the flagship included, fully cloaked ships that aren't the pilot's left out), every stellar object, and the minables, asteroids, projectiles, effects, and flotsam within 4,000 units of the flagship. Effects are explosions, impacts, and other short-lived visuals. While landed, `count` is 0.
 
 Decorative asteroids repeat every 4,096 units in both directions. Each is sent once, at the copy nearest the flagship; a client draws the other copies by adding multiples of 4,096.
 
 A snapshot lists at most 65,535 objects; any more are left out. Strings longer than 65,535 bytes are cut.
 
-Ids of ships, minables, and flotsam follow the object. Stellar object ids follow their index in the system's object list, which Endless Sky doesn't reorder during a visit. Projectile ids come from a counter in the fork's `Projectile` (a marked hook), since Endless Sky keeps projectiles in a vector with no identity of their own. Ids are never reused within a process.
+Ids of ships, minables, and flotsam follow the object. Stellar object ids follow their index in the system's object list, which Endless Sky doesn't reorder during a visit. Projectile and effect ids come from counters in the fork's `Projectile` and `Visual` (marked hooks), since Endless Sky keeps both in vectors with no identity of their own. Ids are never reused within a process.
 
 ## Messages from the controller
 
