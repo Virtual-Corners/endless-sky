@@ -144,8 +144,8 @@ TEST_CASE( "AUTH fields are range-checked", "[protocol]" ) {
 }
 
 TEST_CASE( "COMMAND fields are checked", "[protocol]" ) {
-	// As ServerInput::VALID_BITS: bits 0 to 31, TURRET_TRACKING the last.
-	const uint64_t valid = (uint64_t(1) << 32) - 1;
+	// As ServerInput::VALID_BITS: bits 0 to 30, STOP the last.
+	const uint64_t valid = (uint64_t(1) << 31) - 1;
 	auto body = [](uint64_t held, uint8_t flags, float x, float y) {
 		return Body(Protocol::Writer(Protocol::Type::COMMAND).U64(held).U8(flags).F32(x).F32(y).Finish());
 	};
@@ -255,7 +255,7 @@ TEST_CASE( "Random bytes never crash the parser", "[protocol][fuzz]" ) {
 				Protocol::ParseAuth(body, auth, error);
 				Protocol::ParsePing(body, nonce, error);
 				Protocol::Input input;
-				Protocol::ParseCommand(body, (uint64_t(1) << 32) - 1, input, error);
+				Protocol::ParseCommand(body, (uint64_t(1) << 31) - 1, input, error);
 				Protocol::Plot plot;
 				Protocol::ParsePlot(body, plot, error);
 				Protocol::Depart depart;

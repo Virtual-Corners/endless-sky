@@ -27,7 +27,6 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../Outfit.h"
 #include "../Planet.h"
 #include "../PlayerInfo.h"
-#include "../Preferences.h"
 #include "../Projectile.h"
 #include "Protocol.h"
 #include "../Ship.h"
@@ -545,9 +544,7 @@ void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &e
 	// Endless Sky keeps a destroyed flagship as the player's flagship (the game
 	// is over, but nothing clears it), so it's flagged rather than left out.
 	const bool destroyed = flagship && flagship->IsDestroyed();
-	const bool focused = Preferences::Has(Preferences::TURRETS_FOCUS_FIRE);
-	snapshot.U64(tick).U8((planet ? 1 : 0) | (flagship ? 2 : 0) | (destroyed ? 4 : 0) | (focused ? 8 : 0))
-		.U8(alerts)
+	snapshot.U64(tick).U8((planet ? 1 : 0) | (flagship ? 2 : 0) | (destroyed ? 4 : 0)).U8(alerts)
 		.Str(planet ? planet->TrueName() : string()).U32(flagshipId).U32(targetId).U32(targetStellarId);
 	alerts = 0;
 	// A destroyed ship's hull is negative, so fractions are clamped to the range
