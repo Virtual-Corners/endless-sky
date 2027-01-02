@@ -175,8 +175,8 @@ The answer to a `DEPART`, or a notice that a mission forced a launch.
 | Field | Type | Notes |
 |---|---|---|
 | request | u32 | The `DEPART` request it answers; 0 for a forced launch. |
-| status | u8 | 0 ready: no warnings. 1 warn: warnings in the text, which a take-off must accept. 2 blocked: the text says why (not landed, a dialog or conversation open, a mission offer waiting, a ship that can't fly, fleet capacity). 3 launched. 4 changed: a take-off whose accepted text no longer matches; the text is the current warnings. |
-| text | str | Endless Sky's own warning text, or the reason; for a forced launch, the mission's name when known. |
+| status | u8 | 0 ready: no warnings. 1 warn: warnings in the text, which a take-off must accept. 2 blocked: the text says why (not landed, no ship that can be the flagship, a dialog or conversation open, a mission offer waiting, a ship that can't fly, fleet capacity, or warnings longer than 4,000 bytes, which no `DEPART` could accept). 3 launched. 4 changed: a take-off whose accepted text no longer matches; the text is the current warnings. |
+| text | str | Endless Sky's own warning text (at most 4,000 bytes), or the reason; for a forced launch, the mission's name when known. A save keeps that name with its `launching` flag. |
 
 ### `SNAPSHOT` (0x21)
 
@@ -279,8 +279,9 @@ Server mode hands the held keys to Endless Sky's engine in place of the keyboard
 | 12 | `JUMP` | | 27 | `AMMO` (refused) |
 | 13 | `FLEET_JUMP` | | 28 | `HARVEST` |
 | 14 | `TARGET` | | 29 | `TAKE_OFF` |
+| | | | 30 | `STOP` |
 
-Bits 30 to 63 are reserved. `BOARD`, `HAIL`, and `SCAN` keep their numbers but are refused like reserved bits, since they open screens (boarding, hailing, scan results) that the protocol gives the controller no way to close. `AMMO` is refused too: it's a main-screen key (a preference toggle) that the engine never reads. The wire numbering is the protocol's own and doesn't follow Endless Sky's internal command bits.
+Bits 31 to 63 are reserved. `STOP` is Endless Sky's "Stop your ship", which the windowed game gets from Shift+`BACK` (and Shift+`BACK` still works). It has its own bit so a controller merging several players' keys keeps it when another player holds a key Shift would change. `BOARD`, `HAIL`, and `SCAN` keep their numbers but are refused like reserved bits, since they open screens (boarding, hailing, scan results) that the protocol gives the controller no way to close. `AMMO` is refused too: it's a main-screen key (a preference toggle) that the engine never reads. The wire numbering is the protocol's own and doesn't follow Endless Sky's internal command bits.
 
 `TAKE_OFF` is server mode's own: a new press made while landed presses the planet screen's depart key, so the planet's own departure checks run. A press held while the planet screen isn't on top yet (it opens a tick after landing) waits for it. It's never sent to any other screen: a mission dialog reads that key as "decline". If a departure check opens a warning dialog, the pilot stays landed. Elsewhere `TAKE_OFF` does nothing. A controller that needs the warnings uses `DEPART` instead.
 
@@ -295,7 +296,7 @@ Plot a route, as a plain click on Endless Sky's map does. Applied before the nex
 | system | u16 | A `GALAXY` index, or 0xFFFF to clear the plan. An index past the list is ignored. |
 | planet | str | A destination planet in that system, by display name, or empty; at most 256 bytes. A planet with 0xFFFF is a protocol error. |
 
-The system the ship is in (or jumping to) clears the plan. A system with no known route is ignored. Otherwise the plan becomes the shortest known route. The destination applies when the planet is in that system and the flagship can land there; otherwise it's cleared. Each plot replaces the last, so the last one wins.
+The system the ship is in (or jumping to) clears the plan; a planet named there stays as the destination. A system with no known route is ignored. Otherwise the plan becomes the shortest known route. The destination applies only when `GALAXY` lists the planet for that system (landable by the flagship, drawn, not a wormhole, in a system the pilot can view); otherwise it's cleared. Each plot replaces the last, so the last one wins.
 
 ### `DEPART` (0x32)
 

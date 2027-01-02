@@ -45,7 +45,7 @@ SHIP, EFFECT = 1, 7
 KEYS = ["FORWARD", "LEFT", "RIGHT", "BACK", "AFTERBURNER", "PRIMARY", "SECONDARY", "SELECT", "LAND", "BOARD", "HAIL",
 	"SCAN", "JUMP", "FLEET_JUMP", "TARGET", "NEAREST", "NEAREST_ASTEROID", "DEPLOY", "CLOAK", "AUTOSTEER", "SHIFT",
 	"MOUSE_TURNING_HOLD", "AIM_TURRET_HOLD", "FIGHT", "GATHER", "HOLD_POSITION", "HOLD_FIRE", "AMMO", "HARVEST",
-	"TAKE_OFF"]
+	"TAKE_OFF", "STOP"]
 BIT = {name: 1 << i for i, name in enumerate(KEYS)}
 FAILED = 0
 
@@ -490,9 +490,18 @@ def scenario_helm():
 		result(cleared is not None and plotted is not None,
 			f"helm: PLOT clears the route and plots a new one (to Vega: {pilot.route_names()})")
 		pilot.sock.sendall(plot(len(pilot.galaxy) + 5))
-		pilot.sock.sendall(plot(alpha))
+		pilot.hold(1, 0, until=lambda s: False)
+		result(pilot.route_names()[-1:] == ["Vega"],
+			f"helm: a PLOT to an unknown index leaves the route alone ({pilot.route_names()})")
+		pilot.sock.sendall(plot(alpha, "No Such Planet"))
 		back = pilot.hold(3, 0, until=lambda s: pilot.route_names() == ["Alpha Centauri"])
-		result(back is not None, "helm: a PLOT to an unknown index is ignored, and the last plot wins")
+		result(back is not None and pilot.route[1] == "",
+			f"helm: the last plot wins, and a planet GALAXY doesn't list isn't a destination ({pilot.route})")
+		pilot.sock.sendall(plot(sol, "Earth"))
+		local = pilot.hold(3, 0, until=lambda s: pilot.route == ([], "Earth"))
+		result(local is not None, f"helm: a planet in the ship's own system clears the route and stays the destination ({pilot.route})")
+		pilot.sock.sendall(plot(alpha))
+		pilot.hold(3, 0, until=lambda s: pilot.route_names() == ["Alpha Centauri"])
 
 		pilot.hold(1, 0, until=lambda s: False)
 		pilot.sock.sendall(depart(1, False))
@@ -564,6 +573,8 @@ def scenario_forced_launch():
 		notices = [d for d in pilot.departures if d[0] == 0]
 		result(flying is not None and len(notices) == 1 and notices[0][1] == LAUNCHED,
 			f"{name}: the ship leaves with no take-off key, and one LAUNCHED notice comes ({notices})")
+		result(len(notices) == 1 and notices[0][2] == "Test Escort",
+			f"{name}: the notice names the mission kept in the save ({notices})")
 	except (OSError, EOFError, TypeError, IndexError, ValueError) as error:
 		result(False, f"{name} stopped: {error!r}\n" + pilot.server.output()[-2000:])
 	finally:
@@ -603,6 +614,12 @@ def scenario_flight_commands():
 		# STOP is shift+BACK, translated by the engine's own key handling.
 		stopped = pilot.hold(20, BIT["SHIFT"] | BIT["BACK"], until=lambda s: s.speed() < 0.2)
 		result(stopped is not None, f"held SHIFT+BACK stops the flagship (speed {pilot.last.speed():.2f})")
+		# STOP has its own bit too, for a crew whose merged keys can't keep SHIFT.
+		pilot.hold(1.5, BIT["FORWARD"])
+		moving = pilot.last.speed()
+		stopped = pilot.hold(20, BIT["STOP"], until=lambda s: s.speed() < 0.2)
+		result(moving > 1 and stopped is not None,
+			f"held STOP stops the flagship ({moving:.2f} to {pilot.last.speed():.2f})")
 
 		# Mouse turning with no aim point steers nowhere. The stop autopilot
 		# keeps correcting for a moment after the speed check, so let the ship

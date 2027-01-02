@@ -36,6 +36,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "ServerLink.h"
 #include "ServerSave.h"
 #include "ServerScript.h"
+#include "ServerState.h"
 #include "../Ship.h"
 #include "../image/SpriteLoadManager.h"
 #include "SpriteManifest.h"
@@ -110,12 +111,22 @@ namespace {
 	// Plot a route to a system, as a plain click on Endless Sky's map does
 	// (MapPanel::Select without Shift or Ctrl): no system, or the one the ship
 	// is in or jumping to, clears the plan. A system with no known route is
-	// ignored. The destination planet applies when it's in the final system.
+	// ignored. The destination planet applies when it's in the final system,
+	// and only if GALAXY lists it there; naming one in the system the ship is
+	// in (or jumping to) clears the route and keeps that planet as the
+	// destination.
 	void Plot(PlayerInfo &player, const System *target, const string &planetName)
 	{
 		Ship *flagship = player.Flagship();
 		if(!flagship)
 			return;
+		const auto offered = [&player, &planetName](const System &system) -> const Planet * {
+			if(!planetName.empty())
+				for(const Planet *planet : ServerState::OfferedPlanets(player, system))
+					if(planet->DisplayName() == planetName)
+						return planet;
+			return nullptr;
+		};
 		vector<const System *> &plan = player.TravelPlan();
 		const bool isJumping = flagship->IsEnteringHyperspace();
 		const System *source = isJumping ? flagship->GetTargetSystem() : player.GetSystem();
@@ -126,7 +137,7 @@ namespace {
 				flagship->SetTargetSystem(nullptr);
 			else
 				plan.push_back(source);
-			player.SetTravelDestination(nullptr);
+			player.SetTravelDestination(target ? offered(*target) : nullptr);
 			return;
 		}
 		if(plan.empty() || plan.front() != target)
@@ -140,13 +151,7 @@ namespace {
 			if(isJumping)
 				plan.push_back(source);
 		}
-		const Planet *destination = nullptr;
-		if(!planetName.empty())
-			for(const StellarObject &object : target->Objects())
-				if(object.HasValidPlanet() && object.GetPlanet()->DisplayName() == planetName
-						&& object.GetPlanet()->IsAccessible(flagship))
-					destination = object.GetPlanet();
-		player.SetTravelDestination(destination);
+		player.SetTravelDestination(offered(*target));
 	}
 
 
@@ -567,9 +572,14 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 			}
 			if(options.port)
 			{
+				// An index outside the last GALAXY is ignored, not read as "clear".
 				for(const Protocol::Plot &plot : link.TakePlots())
-					Plot(player, plot.system == Protocol::NO_SYSTEM ? nullptr : link.GalaxySystem(plot.system),
-						plot.planet);
+				{
+					const System *target = plot.system == Protocol::NO_SYSTEM ? nullptr
+						: link.GalaxySystem(plot.system);
+					if(target || plot.system == Protocol::NO_SYSTEM)
+						Plot(player, target, plot.planet);
+				}
 				// Departures go through the planet panel, found by place as above.
 				const auto &stack = gamePanels.Stack();
 				for(const Protocol::Depart &depart : link.TakeDeparts())

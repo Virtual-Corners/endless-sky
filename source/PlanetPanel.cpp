@@ -38,6 +38,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "PlayerInfoPanel.h"
 #include "Port.h"
 #include "Preferences.h"
+#include "server/Protocol.h"
 #include "Ship.h"
 #include "ShipyardPanel.h"
 #include "Shop.h"
@@ -667,6 +668,15 @@ PlanetPanel::ServerDeparture PlanetPanel::ServerDepart(bool launch, const string
 	}
 	requestedLaunch = false;
 	absentCannotFly.clear();
+	// The planet screen offers no departure without a ship to fly, and the
+	// warnings below read the flagship.
+	const Ship *flagship = player.Flagship();
+	if(!flagship || !flagship->CanBeFlagship())
+	{
+		result.status = Status::BLOCKED;
+		result.text = "You have no ship that can fly as your flagship.";
+		return result;
+	}
 
 	if(const Mission *mission = player.MissionToOffer(Mission::LANDING))
 	{
@@ -714,6 +724,14 @@ PlanetPanel::ServerDeparture PlanetPanel::ServerDepart(bool launch, const string
 	const string warnings = DepartureWarnings();
 	if(!warnings.empty())
 		text += (text.empty() ? "" : "\n\n") + warnings;
+	if(text.size() > Protocol::MAX_DEPART_TEXT)
+	{
+		// DEPART can't accept more than this, so no take-off could match it.
+		player.PoolCargo();
+		result.status = Status::BLOCKED;
+		result.text = "The pre-flight warnings are too long to show. Park some ships and try again.";
+		return result;
+	}
 	result.text = text;
 	result.status = text.empty() ? Status::READY : Status::WARN;
 	if(launch && text != accepted)
@@ -723,7 +741,12 @@ PlanetPanel::ServerDeparture PlanetPanel::ServerDepart(bool launch, const string
 		for(const auto &ship : absentCannotFly)
 			ship->SetIsParked(true);
 		absentCannotFly.clear();
-		// With no warnings the cargo is already distributed, as in CheckWarningsAndTakeOff.
+		// With no warnings the cargo is already distributed, as in
+		// CheckWarningsAndTakeOff. With them, pool it first, as that function
+		// does before its dialog: PlayerInfo::TakeOff works out what was sold
+		// (and its cost basis) from the pooled hold.
+		if(!warnings.empty())
+			player.PoolCargo();
 		if(TakeOff(!warnings.empty()))
 		{
 			result.status = Status::LAUNCHED;

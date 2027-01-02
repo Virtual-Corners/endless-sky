@@ -274,6 +274,21 @@ const System *ServerState::GalaxySystem(uint16_t index) const
 
 
 
+vector<const Planet *> ServerState::OfferedPlanets(const PlayerInfo &player, const System &system)
+{
+	vector<const Planet *> planets;
+	if(!player.CanView(system))
+		return planets;
+	const Ship *flagship = player.Flagship();
+	for(const StellarObject &object : system.Objects())
+		if(object.HasSprite() && object.HasValidPlanet() && !object.GetPlanet()->IsWormhole()
+				&& object.GetPlanet()->IsAccessible(flagship))
+			planets.push_back(object.GetPlanet());
+	return planets;
+}
+
+
+
 // The systems the pilot's map shows, as Endless Sky's map chooses them: valid,
 // accessible, and seen. Names only where the pilot knows them; colors, links,
 // and planets only where the pilot can view the system.
@@ -335,11 +350,9 @@ void ServerState::WriteGalaxy(uint64_t tick, const PlayerInfo &player, vector<st
 		for(uint16_t link : links)
 			message.U16(link);
 		vector<string> planets;
-		if(canView)
-			for(const StellarObject &object : entry->Objects())
-				if(object.HasSprite() && object.HasValidPlanet() && !object.GetPlanet()->IsWormhole()
-						&& object.GetPlanet()->IsAccessible(flagship) && planets.size() < 255)
-					planets.push_back(object.GetPlanet()->DisplayName());
+		for(const Planet *planet : OfferedPlanets(player, *entry))
+			if(planets.size() < 255)
+				planets.push_back(planet->DisplayName());
 		message.U8(static_cast<uint8_t>(planets.size()));
 		for(const string &name : planets)
 			message.Str(name);

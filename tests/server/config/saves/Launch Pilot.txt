@@ -3,7 +3,7 @@ date 16 11 3013
 system Sol
 planet Earth
 clearance
-launching
+launching "Test Escort"
 # Set some reputations to positive to avoid combat
 "reputation with"
 	Bounty 1

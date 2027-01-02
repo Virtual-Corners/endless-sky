@@ -24,6 +24,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 class Body;
 class Engine;
 class Outfit;
+class Planet;
 class PlayerInfo;
 class Ship;
 class Sprite;
@@ -55,6 +56,9 @@ public:
 	void Write(uint64_t tick, const PlayerInfo &player, const Engine &engine, std::vector<std::string> &frames);
 	// The system at an index of the last GALAXY sent, or null.
 	const System *GalaxySystem(uint16_t index) const;
+	// The planets GALAXY lists for a system, which PLOT may name as the
+	// destination: landable, drawn, not wormholes, in a system the pilot can view.
+	static std::vector<const Planet *> OfferedPlanets(const PlayerInfo &player, const System &system);
 
 
 private:

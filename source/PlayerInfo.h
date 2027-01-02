@@ -308,6 +308,9 @@ public:
 	void MissionCallback(int response);
 	// Basic callback for handling forced departure from a planet.
 	void BasicCallback(int response);
+	// The mission whose conversation is open with BasicCallback, so a forced
+	// departure it causes can be named (server mode's DEPARTURE notice).
+	void SetConversationMission(const std::string &name);
 	// Complete or fail a mission.
 	void RemoveMission(Mission::Trigger trigger, const Mission &mission, UI &ui);
 	// Mark a mission as failed, but do not remove it from the mission list yet.
@@ -519,6 +522,7 @@ private:
 	const Planet *planet = nullptr;
 	bool shouldLaunch = false;
 	std::string launchingMission;
+	std::string conversationMission;
 	bool isCloaking = false;
 	bool isDead = false;
 	bool displayCarrierHelp = false;
