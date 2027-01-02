@@ -58,6 +58,10 @@ using namespace std;
 
 
 
+const PlanetPanel *PlanetPanel::current = nullptr;
+
+
+
 PlanetPanel::PlanetPanel(PlayerInfo &player, function<void()> callback)
 	: player(player), callback(std::move(callback)),
 	planet(*player.GetPlanet()), system(*player.GetSystem())
@@ -81,6 +85,7 @@ PlanetPanel::PlanetPanel(PlayerInfo &player, function<void()> callback)
 	queue.FinishAllTasks();
 
 	Audio::Pause();
+	current = this;
 }
 
 
@@ -88,6 +93,15 @@ PlanetPanel::PlanetPanel(PlayerInfo &player, function<void()> callback)
 PlanetPanel::~PlanetPanel()
 {
 	Audio::Resume();
+	if(current == this)
+		current = nullptr;
+}
+
+
+
+const PlanetPanel *PlanetPanel::Current()
+{
+	return current;
 }
 
 

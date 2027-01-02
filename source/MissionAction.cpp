@@ -328,10 +328,16 @@ void MissionAction::Do(PlayerInfo &player, UI *ui, const Mission *caller, const 
 				panel->SetCallback(&player, &PlayerInfo::MissionCallback);
 			// Use a basic callback to handle forced departure outside of `on offer`
 			// conversations.
+			// Each conversation keeps its own mission's name, for the forced
+			// launch notice in server mode, even with others queued above it.
 			else
 			{
-				player.SetConversationMission(caller ? caller->DisplayName() : string());
-				panel->SetCallback(&player, &PlayerInfo::BasicCallback);
+				const string name = caller ? caller->DisplayName() : string();
+				panel->SetCallback([&player, name](int response)
+				{
+					player.SetConversationMission(name);
+					player.BasicCallback(response);
+				});
 			}
 			ui->Push(panel);
 		}

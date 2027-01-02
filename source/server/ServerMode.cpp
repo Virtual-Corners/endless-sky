@@ -587,7 +587,10 @@ int ServerMode::Run(const char *const *argv, PlayerInfo &player)
 					using Status = Protocol::DepartureStatus;
 					if(!player.GetPlanet())
 						link.SendDeparture(depart.request, Status::BLOCKED, "The ship isn't landed.");
-					else if(stack.size() < 2 || stack[0] != mainPanel)
+					// A dialog can sit where the planet panel goes, on the tick the
+					// ship lands, before the planet panel exists.
+					else if(stack.size() < 2 || stack[0] != mainPanel || !PlanetPanel::Current()
+							|| stack[1].get() != PlanetPanel::Current())
 						link.SendDeparture(depart.request, Status::BLOCKED, "The planet screen isn't open yet.");
 					else
 					{

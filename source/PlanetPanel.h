@@ -57,6 +57,9 @@ public:
 		std::string text;
 	};
 	ServerDeparture ServerDepart(bool launch, const std::string &accepted);
+	// The planet panel that exists now, if any, so server mode can tell it
+	// from another panel in the same place on the stack.
+	static const PlanetPanel *Current();
 
 
 protected:
@@ -109,4 +112,6 @@ private:
 
 	// Cache flight checks to not calculate them twice before each takeoff.
 	std::map<const std::shared_ptr<Ship>, std::vector<std::string>> flightChecks;
+
+	static const PlanetPanel *current;
 };
