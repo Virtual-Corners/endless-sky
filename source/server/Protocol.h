@@ -26,7 +26,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 // here touches a socket, so the parser can be tested and fuzzed on its own.
 namespace Protocol {
 	// Any change to a message's layout or meaning bumps this.
-	constexpr uint16_t VERSION = 5;
+	constexpr uint16_t VERSION = 6;
 	constexpr uint32_t MAGIC = 0x56535345;
 	// The longest frame the controller may send, length field included.
 	constexpr size_t MAX_CONTROLLER_FRAME = 4096;
@@ -46,7 +46,12 @@ namespace Protocol {
 		OUTFIT = 0x24,
 		SWIZZLE = 0x25,
 		SHIP_LOOK = 0x26,
+		GALAXY = 0x27,
+		ROUTE = 0x28,
+		DEPARTURE = 0x29,
 		COMMAND = 0x30,
+		PLOT = 0x31,
+		DEPART = 0x32,
 		ERROR = 0x7F,
 	};
 
@@ -148,6 +153,30 @@ namespace Protocol {
 	// Held bits outside validBits, unknown flags, and a non-finite aim point
 	// are errors.
 	bool ParseCommand(const std::string &body, uint64_t validBits, Input &input, std::string &error);
+
+	// The longest planet name PLOT may carry, and the longest accepted warning
+	// text DEPART may carry (the controller's frame limit bounds it too).
+	constexpr size_t MAX_PLANET_NAME = 256;
+	constexpr size_t MAX_DEPART_TEXT = 4000;
+	// A PLOT system index that clears the travel plan.
+	constexpr uint16_t NO_SYSTEM = 0xFFFF;
+
+	struct Plot {
+		uint16_t system = NO_SYSTEM;
+		std::string planet;
+	};
+	bool ParsePlot(const std::string &body, Plot &plot, std::string &error);
+
+	enum class DepartMode : uint8_t { CHECK = 0, TAKE_OFF = 1 };
+	struct Depart {
+		uint32_t request = 0;
+		DepartMode mode = DepartMode::CHECK;
+		std::string accepted;
+	};
+	bool ParseDepart(const std::string &body, Depart &depart, std::string &error);
+
+	// DEPARTURE statuses.
+	enum class DepartureStatus : uint8_t { READY = 0, WARN = 1, BLOCKED = 2, LAUNCHED = 3, CHANGED = 4 };
 
 	// Compare two tokens in time that doesn't depend on where they differ.
 	bool TokensMatch(const std::string &a, const std::string &b);

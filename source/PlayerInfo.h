@@ -156,6 +156,9 @@ public:
 	// Check whether a mission conversation has raised a flag that the player
 	// must leave the planet immediately (without time to do anything else).
 	bool ShouldLaunch() const;
+	// The mission whose conversation forced the launch, if one did (for server
+	// mode's notice; empty for a basic conversation or a saved "launching").
+	const std::string &LaunchingMission() const;
 	// Check whether the player has given the command for their fleet to cloak.
 	bool IsCloaking() const;
 	void SetCloaking(bool isCloaking);
@@ -515,6 +518,7 @@ private:
 	const System *system = nullptr;
 	const Planet *planet = nullptr;
 	bool shouldLaunch = false;
+	std::string launchingMission;
 	bool isCloaking = false;
 	bool isDead = false;
 	bool displayCarrierHelp = false;

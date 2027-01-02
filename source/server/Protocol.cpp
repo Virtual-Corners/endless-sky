@@ -312,6 +312,50 @@ bool Protocol::ParsePing(const string &body, uint32_t &nonce, string &error)
 
 
 
+bool Protocol::ParsePlot(const string &body, Plot &plot, string &error)
+{
+	Reader reader(body);
+	if(!reader.U16(plot.system) || !reader.Str(plot.planet, MAX_PLANET_NAME) || !reader.AtEnd())
+	{
+		error = "malformed PLOT";
+		return false;
+	}
+	if(plot.system == NO_SYSTEM && !plot.planet.empty())
+	{
+		error = "PLOT names a planet with no system";
+		return false;
+	}
+	return true;
+}
+
+
+
+bool Protocol::ParseDepart(const string &body, Depart &depart, string &error)
+{
+	Reader reader(body);
+	uint8_t mode = 0;
+	if(!reader.U32(depart.request) || !reader.U8(mode) || !reader.Str(depart.accepted, MAX_DEPART_TEXT)
+			|| !reader.AtEnd())
+	{
+		error = "malformed DEPART";
+		return false;
+	}
+	if(mode > static_cast<uint8_t>(DepartMode::TAKE_OFF))
+	{
+		error = "DEPART has an unknown mode";
+		return false;
+	}
+	if(!depart.request)
+	{
+		error = "DEPART request 0 is reserved";
+		return false;
+	}
+	depart.mode = static_cast<DepartMode>(mode);
+	return true;
+}
+
+
+
 bool Protocol::ParseCommand(const string &body, uint64_t validBits, Input &input, string &error)
 {
 	Reader reader(body);
@@ -427,6 +471,54 @@ string Protocol::Describe(uint8_t type, const string &body)
 				text += string(" ") + buffer;
 			}
 			return "COMMAND" + text;
+		}
+		case Type::PLOT:
+		{
+			Plot plot;
+			string error;
+			if(ParsePlot(body, plot, error))
+			{
+				field("system", to_string(plot.system));
+				field("planet", plot.planet);
+			}
+			else
+				field("error", error);
+			return "PLOT" + text;
+		}
+		case Type::DEPART:
+		{
+			Depart depart;
+			string error;
+			if(ParseDepart(body, depart, error))
+			{
+				field("request", to_string(depart.request));
+				field("mode", to_string(static_cast<int>(depart.mode)));
+			}
+			else
+				field("error", error);
+			return "DEPART" + text;
+		}
+		case Type::DEPARTURE:
+		{
+			uint32_t request = 0;
+			uint8_t status = 0;
+			string message;
+			if(reader.U32(request) && reader.U8(status) && reader.Str(message, 65535))
+			{
+				field("request", to_string(request));
+				field("status", to_string(status));
+				field("text", message);
+			}
+			return "DEPARTURE" + text;
+		}
+		case Type::GALAXY:
+		case Type::ROUTE:
+		{
+			uint16_t count = 0;
+			if(reader.U16(count))
+				field("count", to_string(count));
+			return (static_cast<Type>(type) == Type::GALAXY ? "GALAXY" : "ROUTE") + text
+				+ " bytes=" + to_string(body.size());
 		}
 		case Type::SPRITE:
 		{

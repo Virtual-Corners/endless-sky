@@ -333,6 +333,22 @@ ServerLink::Status ServerLink::Handle(uint8_t type, const string &body, uint64_t
 			ServerInput::Set(input.held, input.hasAim, Point(input.aimX, input.aimY), ServerInput::Clock::now());
 			return Status::OK;
 		}
+		case Protocol::Type::PLOT:
+		{
+			Protocol::Plot plot;
+			if(!Protocol::ParsePlot(body, plot, error))
+				return Status::PROTOCOL_ERROR;
+			plots.push_back(std::move(plot));
+			return Status::OK;
+		}
+		case Protocol::Type::DEPART:
+		{
+			Protocol::Depart depart;
+			if(!Protocol::ParseDepart(body, depart, error))
+				return Status::PROTOCOL_ERROR;
+			departs.push_back(std::move(depart));
+			return Status::OK;
+		}
 		default:
 			error = "unexpected message type " + to_string(type);
 			return Status::PROTOCOL_ERROR;
@@ -457,3 +473,43 @@ void ServerLink::Close()
 	outgoing.clear();
 }
 #endif
+
+
+
+// These touch no socket: a reply waits in the outgoing buffer for the next flush.
+vector<Protocol::Plot> ServerLink::TakePlots()
+{
+	vector<Protocol::Plot> taken;
+	taken.swap(plots);
+	return taken;
+}
+
+
+
+vector<Protocol::Depart> ServerLink::TakeDeparts()
+{
+	vector<Protocol::Depart> taken;
+	taken.swap(departs);
+	return taken;
+}
+
+
+
+const System *ServerLink::GalaxySystem(uint16_t index) const
+{
+	return state.GalaxySystem(index);
+}
+
+
+
+void ServerLink::SendDeparture(uint32_t request, Protocol::DepartureStatus status, const string &text)
+{
+	if(controller < 0)
+		return;
+	const string frame = Protocol::Writer(Protocol::Type::DEPARTURE).U32(request)
+		.U8(static_cast<uint8_t>(status)).Str(text).Finish();
+#ifdef ES_SERVER_PROTOCOL_DEBUG
+	LogFrame(debug, "->", static_cast<uint8_t>(frame[4]), frame.substr(5));
+#endif
+	outgoing += frame;
+}

@@ -20,6 +20,7 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 #include "../Body.h"
 #include "../Engine.h"
 #include "../Flotsam.h"
+#include "../GameData.h"
 #include "../Government.h"
 #include "../Hardpoint.h"
 #include "../Minable.h"
@@ -266,9 +267,126 @@ void ServerState::Observe(const PlayerInfo &player, const Engine &engine)
 
 
 
+const System *ServerState::GalaxySystem(uint16_t index) const
+{
+	return index < galaxy.size() ? galaxy[index] : nullptr;
+}
+
+
+
+// The systems the pilot's map shows, as Endless Sky's map chooses them: valid,
+// accessible, and seen. Names only where the pilot knows them; colors, links,
+// and planets only where the pilot can view the system.
+void ServerState::WriteGalaxy(uint64_t tick, const PlayerInfo &player, vector<string> &frames)
+{
+	const bool landed = player.GetPlanet();
+	if(!galaxyDue && tick < lastGalaxyCheck + GALAXY_CHECK_TICKS && landed == galaxyLanded)
+		return;
+	galaxyDue = false;
+	lastGalaxyCheck = tick;
+	galaxyLanded = landed;
+
+	vector<const System *> seen;
+	for(const auto &it : GameData::Systems())
+	{
+		const System &candidate = it.second;
+		if(candidate.IsValid() && !candidate.Inaccessible() && player.HasSeen(candidate))
+			seen.push_back(&candidate);
+		if(seen.size() == Protocol::NO_SYSTEM)
+			break;
+	}
+	map<const System *, uint16_t> index;
+	for(size_t i = 0; i < seen.size(); ++i)
+		index[seen[i]] = static_cast<uint16_t>(i);
+
+	const Ship *flagship = player.Flagship();
+	Protocol::Writer message(Protocol::Type::GALAXY);
+	message.U16(static_cast<uint16_t>(seen.size()));
+	for(const System *entry : seen)
+	{
+		const bool canView = player.CanView(*entry);
+		message.Str(player.KnowsName(*entry) ? entry->DisplayName() : string());
+		message.F32(entry->Position().X()).F32(entry->Position().Y());
+		const Government *government = entry->GetGovernment();
+		const float *color = government && canView ? government->GetColor().Get() : nullptr;
+		for(int i = 0; i < 3; ++i)
+			message.U8(color ? static_cast<uint8_t>(clamp(color[i], 0.f, 1.f) * 255.f + .5f) : 0);
+		uint8_t flags = 0;
+		if(canView)
+			flags |= 1;
+		if(canView && entry->IsInhabited(flagship))
+			flags |= 2;
+		if(entry == player.GetSystem())
+			flags |= 4;
+		if(player.HasVisited(*entry))
+			flags |= 8;
+		message.U8(flags);
+		// Each link once, from its lower index, between two seen systems one of
+		// which the pilot can view (as the map draws them).
+		vector<uint16_t> links;
+		for(const System *link : entry->Links())
+		{
+			auto found = index.find(link);
+			if(found != index.end() && found->second > index[entry] && (canView || player.CanView(*link)))
+				links.push_back(found->second);
+		}
+		links.resize(min<size_t>(links.size(), 255));
+		message.U8(static_cast<uint8_t>(links.size()));
+		for(uint16_t link : links)
+			message.U16(link);
+		vector<string> planets;
+		if(canView)
+			for(const StellarObject &object : entry->Objects())
+				if(object.HasSprite() && object.HasValidPlanet() && !object.GetPlanet()->IsWormhole()
+						&& object.GetPlanet()->IsAccessible(flagship) && planets.size() < 255)
+					planets.push_back(object.GetPlanet()->DisplayName());
+		message.U8(static_cast<uint8_t>(planets.size()));
+		for(const string &name : planets)
+			message.Str(name);
+	}
+	const string payload = message.Payload();
+	if(payload == galaxyPayload)
+		return;
+	galaxyPayload = payload;
+	galaxy = std::move(seen);
+	galaxyIndex = std::move(index);
+	frames.push_back(message.Finish());
+	// Indexes may have moved: the route is sent again with the new ones.
+	routePayload.clear();
+}
+
+
+
+// The travel plan, next jump first, and the destination planet.
+void ServerState::WriteRoute(const PlayerInfo &player, vector<string> &frames)
+{
+	const vector<const System *> &plan = player.TravelPlan();
+	Protocol::Writer message(Protocol::Type::ROUTE);
+	const size_t count = min<size_t>(plan.size(), Protocol::NO_SYSTEM - 1);
+	message.U16(static_cast<uint16_t>(count));
+	for(size_t i = 0; i < count; ++i)
+	{
+		auto found = galaxyIndex.find(plan[plan.size() - 1 - i]);
+		message.U16(found != galaxyIndex.end() ? found->second : Protocol::NO_SYSTEM);
+	}
+	const Planet *destination = player.TravelDestination();
+	message.Str(destination ? destination->DisplayName() : string());
+	const string payload = message.Payload();
+	if(payload == routePayload)
+		return;
+	routePayload = payload;
+	frames.push_back(message.Finish());
+}
+
+
+
 void ServerState::Write(uint64_t tick, const PlayerInfo &player, const Engine &engine, vector<string> &frames)
 {
 	const System *current = player.GetSystem();
+	if(current != system)
+		galaxyDue = true;
+	WriteGalaxy(tick, player, frames);
+	WriteRoute(player, frames);
 	if(current != system)
 	{
 		// A new system: every object id from the old one is retired.

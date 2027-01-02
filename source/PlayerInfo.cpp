@@ -1078,6 +1078,13 @@ bool PlayerInfo::ShouldLaunch() const
 
 
 
+const string &PlayerInfo::LaunchingMission() const
+{
+	return launchingMission;
+}
+
+
+
 bool PlayerInfo::IsCloaking() const
 {
 	return isCloaking;
@@ -1919,6 +1926,7 @@ bool PlayerInfo::TakeOff(UI &ui, const bool distributeCargo)
 		return false;
 
 	shouldLaunch = false;
+	launchingMission.clear();
 	Audio::Play(Audio::Get("takeoff"), SoundCategory::ENGINE);
 
 	// Jobs are only available when you are landed.
@@ -2864,7 +2872,11 @@ void PlayerInfo::MissionCallback(int response)
 	Mission &mission = missionList.front();
 
 	// If landed, this conversation may require the player to immediately depart.
-	shouldLaunch |= (GetPlanet() && Endpoint::RequiresLaunch(response));
+	if(GetPlanet() && Endpoint::RequiresLaunch(response))
+	{
+		shouldLaunch = true;
+		launchingMission = mission.DisplayName();
+	}
 	if(response == Endpoint::ACCEPT || response == Endpoint::LAUNCH)
 	{
 		bool shouldAutosave = mission.RecommendsAutosave();

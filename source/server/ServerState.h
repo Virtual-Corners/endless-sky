@@ -53,6 +53,8 @@ public:
 	// Append this tick's frames: a SYSTEM frame if the pilot entered a new
 	// system, SPRITE frames for sprites not yet described, then the SNAPSHOT.
 	void Write(uint64_t tick, const PlayerInfo &player, const Engine &engine, std::vector<std::string> &frames);
+	// The system at an index of the last GALAXY sent, or null.
+	const System *GalaxySystem(uint16_t index) const;
 
 
 private:
@@ -84,6 +86,9 @@ private:
 	void SendLook(uint32_t id, const Ship &ship, std::vector<std::string> &frames);
 	// The per-ship fields a snapshot adds after the common ones.
 	std::string ShipExtra(const Ship &ship, std::vector<std::string> &frames);
+	// The known map (GALAXY) and the travel plan (ROUTE), each when it changes.
+	void WriteGalaxy(uint64_t tick, const PlayerInfo &player, std::vector<std::string> &frames);
+	void WriteRoute(const PlayerInfo &player, std::vector<std::string> &frames);
 
 
 private:
@@ -105,6 +110,17 @@ private:
 	std::map<uint32_t, std::string> lookPayloads;
 	// Engine::step at the snapshot being written, for animation frames.
 	int writeStep = 0;
+
+	// The systems of the last GALAXY, in its order, and their indexes.
+	std::vector<const System *> galaxy;
+	std::map<const System *, uint16_t> galaxyIndex;
+	std::string galaxyPayload;
+	std::string routePayload;
+	// The map is checked at least this often (and on a new system or a landing).
+	static constexpr uint64_t GALAXY_CHECK_TICKS = 60;
+	uint64_t lastGalaxyCheck = 0;
+	bool galaxyLanded = false;
+	bool galaxyDue = true;
 
 	uint8_t alerts = 0;
 	const Ship *lastFlagship = nullptr;

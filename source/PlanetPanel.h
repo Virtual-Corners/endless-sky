@@ -49,6 +49,15 @@ public:
 
 	virtual void UpdateTextDisplay() override;
 
+	// Server mode: run the take-off checks without any dialog, and take off
+	// if asked and nothing changed (see docs/server-protocol.md, DEPART).
+	struct ServerDeparture {
+		enum class Status { READY, WARN, BLOCKED, LAUNCHED, CHANGED };
+		Status status = Status::READY;
+		std::string text;
+	};
+	ServerDeparture ServerDepart(bool launch, const std::string &accepted);
+
 
 protected:
 	// Only override the ones you need; the default action is to return false.
@@ -61,7 +70,10 @@ private:
 	void TakeOffIfReady();
 	void CheckWarningsAndTakeOff();
 	void WarningsDialogCallback(bool isOk);
-	void TakeOff(bool distributeCargo);
+	bool TakeOff(bool distributeCargo);
+	// The warnings for taking off now, or "" with none. Distributes the cargo
+	// to the fleet; PoolCargo() undoes that.
+	std::string DepartureWarnings();
 
 
 private:

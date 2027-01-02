@@ -2,7 +2,7 @@
 
 Server mode (see `server-mode.md`) is driven by one controller over a socket. This document is the protocol's contract. It's generic: it describes one pilot's universe and knows nothing about any particular front end.
 
-**Protocol version: 5.** Version 2 added the snapshot's flagship-destroyed flag. Version 3 added the snapshot's alert causes. Version 4 added what a client needs to draw the view: each object's animation frame and zoom, each ship's swizzle, engine flags, and cloak, effect objects, and the `MODEL`, `OUTFIT`, `SWIZZLE`, and `SHIP_LOOK` descriptors. Version 5 added what a HUD shows of the target: its shields and hull in the snapshot, and each ship's name, type, and government in `SHIP_LOOK`. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
+**Protocol version: 6.** Version 2 added the snapshot's flagship-destroyed flag. Version 3 added the snapshot's alert causes. Version 4 added what a client needs to draw the view: each object's animation frame and zoom, each ship's swizzle, engine flags, and cloak, effect objects, and the `MODEL`, `OUTFIT`, `SWIZZLE`, and `SHIP_LOOK` descriptors. Version 5 added what a HUD shows of the target: its shields and hull in the snapshot, and each ship's name, type, and government in `SHIP_LOOK`. Version 6 added the map and take-off: `GALAXY`, `ROUTE`, and `DEPARTURE` from server mode, and `PLOT` and `DEPART` from the controller. Any change to a message's layout or meaning bumps the version. Both sides refuse a version other than their own.
 
 ## Connection
 
@@ -138,6 +138,46 @@ Sent before the first `SNAPSHOT` that lists a ship, and again whenever its look 
 | type | str | Its model's display name. |
 | government | str | Its government's display name, or "No Government". |
 
+### `GALAXY` (0x27)
+
+The pilot's map: the systems Endless Sky's map would show (valid, accessible, and seen), sorted by their internal name. Sent before the first `SNAPSHOT`, and again whenever it changes; server mode checks once a second, on entering a system, and on landing or taking off. `PLOT` and `ROUTE` name systems by their index in the latest `GALAXY`.
+
+| Field | Type | Notes |
+|---|---|---|
+| count | u16 | Systems listed. |
+| systems | system[count] | Each below. |
+
+| System field | Type | Notes |
+|---|---|---|
+| name | str | Its display name, or empty when the pilot doesn't know it. |
+| x, y | f32 | Its map position. |
+| color | u8 r, g, b | Its government's color when the pilot can view the system; 0, 0, 0 otherwise. |
+| flags | u8 | Bit 0: the pilot can view it (explored). Bit 1: inhabited. Bit 2: the pilot's current system. Bit 3: visited. |
+| link count | u8 | Hyperspace links to higher-indexed systems in the list (each link is listed once), where the pilot can view either end. |
+| links | u16[link count] | Their indexes. |
+| planet count | u8 | Planets the flagship could land on, for viewable systems. |
+| planets | str[planet count] | Their display names. |
+
+### `ROUTE` (0x28)
+
+The travel plan. Sent after `GALAXY` and whenever the plan or destination changes.
+
+| Field | Type | Notes |
+|---|---|---|
+| count | u16 | Systems in the plan. |
+| systems | u16[count] | `GALAXY` indexes, the next jump first; 0xFFFF for a system not in `GALAXY`. |
+| destination | str | The destination planet's display name, or empty. |
+
+### `DEPARTURE` (0x29)
+
+The answer to a `DEPART`, or a notice that a mission forced a launch.
+
+| Field | Type | Notes |
+|---|---|---|
+| request | u32 | The `DEPART` request it answers; 0 for a forced launch. |
+| status | u8 | 0 ready: no warnings. 1 warn: warnings in the text, which a take-off must accept. 2 blocked: the text says why (not landed, a dialog or conversation open, a mission offer waiting, a ship that can't fly, fleet capacity). 3 launched. 4 changed: a take-off whose accepted text no longer matches; the text is the current warnings. |
+| text | str | Endless Sky's own warning text, or the reason; for a forced launch, the mission's name when known. |
+
 ### `SNAPSHOT` (0x21)
 
 Sent on every tick whose number is a multiple of `interval` (from `AUTH`), after that tick's simulation step has finished. Tick numbers count from 0 at `READY` and never repeat.
@@ -242,9 +282,34 @@ Server mode hands the held keys to Endless Sky's engine in place of the keyboard
 
 Bits 30 to 63 are reserved. `BOARD`, `HAIL`, and `SCAN` keep their numbers but are refused like reserved bits, since they open screens (boarding, hailing, scan results) that the protocol gives the controller no way to close. `AMMO` is refused too: it's a main-screen key (a preference toggle) that the engine never reads. The wire numbering is the protocol's own and doesn't follow Endless Sky's internal command bits.
 
-`TAKE_OFF` is server mode's own: a new press made while landed presses the planet screen's depart key, so the planet's own departure checks run. A press held while the planet screen isn't on top yet (it opens a tick after landing) waits for it. It's never sent to any other screen: a mission dialog reads that key as "decline". If a departure check opens a warning dialog, the pilot stays landed; dialogs come with a later issue. Elsewhere `TAKE_OFF` does nothing.
+`TAKE_OFF` is server mode's own: a new press made while landed presses the planet screen's depart key, so the planet's own departure checks run. A press held while the planet screen isn't on top yet (it opens a tick after landing) waits for it. It's never sent to any other screen: a mission dialog reads that key as "decline". If a departure check opens a warning dialog, the pilot stays landed. Elsewhere `TAKE_OFF` does nothing. A controller that needs the warnings uses `DEPART` instead.
 
-Other keys that open a screen in the windowed game (the map, the info screen) aren't in the list. Landing opens the planet screen, which `TAKE_OFF` leaves; missions' conversations and dialogs there come with a later issue.
+Other keys that open a screen in the windowed game (the map, the info screen) aren't in the list. Landing opens the planet screen, which `TAKE_OFF` or `DEPART` leaves; missions' conversations and dialogs there come with a later issue.
+
+### `PLOT` (0x31)
+
+Plot a route, as a plain click on Endless Sky's map does. Applied before the next tick's step.
+
+| Field | Type | Notes |
+|---|---|---|
+| system | u16 | A `GALAXY` index, or 0xFFFF to clear the plan. An index past the list is ignored. |
+| planet | str | A destination planet in that system, by display name, or empty; at most 256 bytes. A planet with 0xFFFF is a protocol error. |
+
+The system the ship is in (or jumping to) clears the plan. A system with no known route is ignored. Otherwise the plan becomes the shortest known route. The destination applies when the planet is in that system and the flagship can land there; otherwise it's cleared. Each plot replaces the last, so the last one wins.
+
+### `DEPART` (0x32)
+
+Check or take the planet's take-off, in the order the planet screen runs it, with each dialog's text returned instead of shown.
+
+| Field | Type | Notes |
+|---|---|---|
+| request | u32 | Echoed in `DEPARTURE`. 0 is a protocol error (it marks forced launches). |
+| mode | u8 | 0 check: report only. 1 take off. Other values are a protocol error. |
+| accepted | str | For a take-off: the warning text the crew accepted, empty for none; at most 4,000 bytes. |
+
+A take-off launches only when the checks find exactly the accepted text (empty when there are no warnings); otherwise it answers changed with the current text and stays landed. So nobody launches past a warning they didn't see. Accepting a warning does what OK on its dialog does: out-of-system ships that can't fly are parked, and cargo that doesn't fit is sold or stored.
+
+Each `DEPART` gets one `DEPARTURE` with its request number, before the next `SNAPSHOT`.
 
 ## Debug printing
 
